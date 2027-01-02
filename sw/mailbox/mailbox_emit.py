@@ -305,7 +305,10 @@ def _face_sections(contract: Contract) -> list[str]:
 def emit_doc(contract: Contract) -> str:
     """MAILBOX_CONTRACT.md: the human tables and the machine-checked constant table."""
     lines = _intro(contract)
-    lines += ["## Registers", ""]
+    lines += ["## Registers", "",
+              "The counts of sources, sinks and bound-talker entries below are the limit. An entry that the image does "
+              "not have, because it has fewer streams, reads 0 and takes no write; a write with every strobe to it is "
+              "not counted in `BUS_ERR`.", ""]
     lines += _register_section("Global registers", contract.registers,
                                "Byte offsets from the window base.")
     lines += _register_section(

@@ -456,9 +456,14 @@ def _stored(reg: Register, fld: Field, word: str, width: str) -> str:
     return f"{width}'(mbx_field_f(32'({word}), MBX_{reg.name}_{fld.name}_LSB_C, MBX_{reg.name}_{fld.name}_WIDTH_C))"
 
 
+#: How many entries of a field KL_mbx builds, by the constant that says how many the field has: its parameters.
+BUILT = {"MBX_N_PUB_SOURCES_C": "SOURCES_P", "MBX_N_PUB_SINKS_C": "SINKS_P"}
+
+
 def assignments(contract: Contract, type_name: str, target: str) -> list[str]:
     """KL_mbx's assignments of every field of ``target``, one value of the type, from the registers that store them:
-    ``<block>_<register>_r[i]``, and ``[i][e]`` for the entry e of a source or a sink."""
+    ``<block>_<register>_r[i]``, and ``[i][e]`` for the entry e of a source or a sink. Only the entries the image
+    has are assigned (``BUILT``): the caller sets the others to 0 first."""
     struct = next(t for t in TYPES if t.name == type_name)
     fields, single, each = _fields(contract), [], {"MBX_N_PUB_SOURCES_C": [], "MBX_N_PUB_SINKS_C": []}
     pub = {r.name for r in contract.pub_registers + contract.pub_source_registers + contract.pub_sink_registers}
@@ -480,7 +485,7 @@ def assignments(contract: Contract, type_name: str, target: str) -> list[str]:
         else:
             value = _stored(reg, fld, word(reg, entry), f"MBX_{reg.name}_{fld.name}_WIDTH_C")
         (each[entries] if entries else single).append(f"{left} = {value};")
-    loops = [[f"for (int e = 0; e < int'({count}); e++) begin", *(f"  {line}" for line in lines), "end"]
+    loops = [[f"for (int e = 0; e < int'({BUILT[count]}); e++) begin", *(f"  {line}" for line in lines), "end"]
              for count, lines in each.items() if lines]
     return single + [line for loop in loops for line in loop]
 

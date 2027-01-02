@@ -242,8 +242,11 @@ class Reader:
 
 
 def constants(contract: Contract, text: str) -> dict[str, int]:
-    """The package's constants from the contract, and those that KL_mbx.sv works out for its decodes."""
+    """The package's constants from the contract, KL_mbx.sv's parameters at their defaults, which are every entry the
+    contract has, and the constants that it works out for its decodes."""
     values = {f"MBX_{c.name}_C": c.value for c in all_constants(contract)}
+    values |= {name: values[default] for name, default in
+               re.findall(r"^  parameter int unsigned (\w+) = (\w+),?  //", text, re.M)}
     for name, value in re.findall(r"localparam int unsigned (\w+)\s*=\s*([^;]+);", text):
         reader = Reader(value, (1 << 32) - 1, values)
         worked_out = reader.expression()

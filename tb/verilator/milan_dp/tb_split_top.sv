@@ -235,7 +235,10 @@ module tb_split_top
   logic        x_rx_valid, x_rx_ready, x_rx_last, x_tx_valid, x_tx_ready;
   logic [7:0]  x_rx_data;
 
-  KL_mbx u_mbx (
+  // the shape of the datapath below, whose streams are the entries that the mailbox has
+  `include "gen/adp_shape_defaults.svh"
+
+  KL_mbx #(.SOURCES_P(ADP_TALKER_SRC_C), .SINKS_P(ADP_LISTENER_SINK_C)) u_mbx (
     .clk_i(sys_clk), .rst_n(sys_rst_n),
     .host_req_i, .host_we_i, .host_addr_i, .host_wdata_i, .host_be_i, .host_ack_o, .host_rdata_o,
     .irq_o(), .ms_tick_p_i,

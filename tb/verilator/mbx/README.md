@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: CERN-OHL-W-2.0 -->
 # mbx: the packet-mailbox fabric skeleton, through both bus adapters
 
-`make` builds and runs eight things, exit 0 = all green:
+`make` builds and runs nine things, exit 0 = all green:
 
 1. `run-wb`: the checks of [`suite.hpp`](suite.hpp) on `KL_mbx` behind
    `KL_mbx_wb` (Wishbone, the on-chip RISC-V's bus), then the bound-talker
@@ -20,7 +20,13 @@
    ([`axil_checks.hpp`](axil_checks.hpp));
 3. `run-wrap`: the same checks with the mailbox inside the control host
    interface wrapper (`KL_chi_top`, #1096), through each adapter;
-4. `run-cosim`: the control-plane firmware (ADP and ACMP) run on the RTL
+4. `run-entries`: the same checks inside the wrapper, with the stream entries
+   of four images (#1431): nine sources and nine sinks, two and two, one
+   source with two sinks, and one and one, the smallest. Each run prints both numbers. The builds above have
+   all sixteen of the contract. The bench gets the two numbers from the
+   Makefile, and [`test_ctrl_crossing.py`](../../../sw/litex/test_ctrl_crossing.py)
+   checks that each image's mailbox gets the numbers of its own config;
+5. `run-cosim`: the control-plane firmware (ADP and ACMP) run on the RTL
    and on the host model, one scenario, compared frame by frame; the
    firmware library is rebuilt when any firmware source or header changes,
    and the binary relinked whenever the library is newer, so a firmware-only
@@ -29,14 +35,14 @@
    `third_party/tsn-c-stack` (the firmware library, `run-cosim` and
    `run-if2`), so whichever runs alone refuses a checkout off its gitlink or
    differing from it before building it;
-5. `run-if2`: the same checks on the contract elaborated for two AVB
+6. `run-if2`: the same checks on the contract elaborated for two AVB
    interfaces (`gen_mailbox.py --variant-interfaces 2`, written into
    `obj_if2/gen`, never the tree), through both adapters and on the host
    model ([`model_main.cpp`](model_main.cpp)), so the own-MAC and
    bound-talker checks run on two real interfaces;
-6. `mutants-quick`: seventeen planted RTL defects, each caught by the check it
+7. `mutants-quick`: eighteen planted RTL defects, each caught by the check it
    names ([`mutants.py`](mutants.py), see below);
-7. `dma-mutants`: `run-dma`, the split placement's record mover
+8. `dma-mutants`: `run-dma`, the split placement's record mover
    ([`KL_mbx_dma`](../../../hdl/milan/mailbox/KL_mbx_dma.sv), #665) on its own
    bench ([`dma_main.cpp`](dma_main.cpp)): its host port answered by a model
    of `KL_mbx`'s as merged (one request, none until its answer; a register
@@ -55,13 +61,14 @@
    routing that `KL_mbx`'s two-cycle register read broke; and
    `ring-address-a-step-behind`, the ring address register a word behind its
    index (#927);
-8. `run-decode`: the register decode and access of the emitted `KL_mbx.sv`
+9. `run-decode`: the register decode and access of the emitted `KL_mbx.sv`
    against the contract (#1321, [`decode_check.py`](decode_check.py),
    [`decode_main.cpp`](decode_main.cpp)). It runs on five contracts, because
    a decode can be right for the tree's and wrong for another the generator
    accepts: the tree's, two interfaces, a half-empty bound-talker table, a
    publication block at another base, and tables of five entries with the other
-   two blocks at another base. [Its checks](#the-decode-on-its-own) and
+   two blocks at another base. It also runs on five images, each with fewer entries
+   than its contract (#1431). [Its checks](#the-decode-on-its-own) and
    their planted defects are below.
 
 `make census` runs [`publication_census.py`](../../../sw/mailbox/publication_census.py)
@@ -109,11 +116,11 @@ it and CI runs it in `rtl-fast`'s `publication-census` job; `CENSUS_JOBS=`
 sets how many copies elaborate at once (2).
 
 `make mutants` runs [`mutants.py`](mutants.py), every planted defect in
-its table; the default `make` runs seventeen of them (one per leaf, one in
+its table; the default `make` runs eighteen of them (one per leaf, one in
 the skeleton, one in the filter's tuple, one in the publication block, one in
 the face block, one per timing cut of #870, the held frame's of #917, the
-merge's MRP first of #1109, the registered choice and occupancy of #1417, and
-the registered room of #1424, `--quick`; `QUICK` in `mutants.py` lists them).
+merge's MRP first of #1109, the registered choice and occupancy of #1417, the
+registered room of #1424, and a missing entry of #1431, `--quick`; `QUICK` in `mutants.py` lists them).
 Both first look for the text of every planted defect, and stop with an error
 when one is missing.
 
@@ -125,9 +132,10 @@ the design is [MAILBOX_SPLIT.md](../../../docs/design/MAILBOX_SPLIT.md).
 - **[The top and the bench](#the-top-and-the-bench)** -- One KL_mbx behind the adapter HOST_P selects, driven a clock at a time through real bus handshakes.
 - **[What the checks expect](#what-the-checks-expect)** -- Each check group and the contract sentence it grades; the same checks also grade the host model; the AXI4-Lite build adds the handshake rules.
 - **[The co-simulation](#the-co-simulation)** -- The firmware on the RTL and on the model, one scenario, the same frames at the same millisecond.
-- **[Planted defects](#planted-defects)** -- Every defect of the table in a scratch copy, each caught by the check it names, after the unmodified builds as positive controls; seventeen run in the default make, without the controls.
+- **[Planted defects](#planted-defects)** -- Every defect of the table in a scratch copy, each caught by the check it names, after the unmodified builds as positive controls; eighteen run in the default make, without the controls.
 - **[The decode on its own](#the-decode-on-its-own)** -- Every word of the window against the contract, and accesses at successive clocks, with no adapter in between.
 - **[Run](#run)** -- The make targets.
+- **[The legs in CI](#the-legs-in-ci)** -- How three workers run the bench once between them.
 
 ## The top and the bench
 
@@ -195,10 +203,12 @@ filter table. Register offsets and field positions are the generated
 | Q13 | the table read is the arrival interface's: a talker bound on interface i passes there only, with the record's IF i, and on another interface or an index with no interface reaches no ring and counts nothing |
 | Q14 to Q17 | the table compared byte by byte as the identity arrives (lane F3 round 3, #665 comment 6032450078): the bound talker right after another talker's frame passes, and right after that one differing in its first identity byte only does not; an identity differing from the entry in any one of its eight bytes is refused; `BOUND_EID_LO`, then `BOUND_EID_HI`, rewritten with `BOUND_EN` still set takes effect; after a reset every entry reads 0 again, an entry enabled with no identity written holds talker 0, and one with `BOUND_EID_HI` alone written holds that word and 0 |
 | Q18 to Q21 | the table's timing, on the RTL only (the model's frames arrive whole): a frame stalled inside its identity passes, but not while its entry's `BOUND_EN` is cleared and set again, or set again alone, even with the copy made by the verdict; another entry's words read back while an entry is copied, and both then pass; `BOUND_EID_LO` rewritten at each of 32 clocks after `BOUND_EN` is set again, the new talker passing and the old never |
+| Q24 | on the RTL only (#1431): a talker enabled while its frame waits is compared after one round of the entries that the image has, wherever in the round the copier stands when it is enabled |
 | Q22, Q23 | the table's interface, on the RTL only (lane F3 round 4, R530-2-F1): on each interface, a bound talker's ENTITY_AVAILABLE with another talker's frame on another index right behind it, so the next frame is presented at the verdict, passes alone with the record's IF its own; with two interfaces, Q19 again on every interface past the first, the owed copy gating that interface's entry |
 | Q11 | the MAAP DEFEND (IEEE 1722-2016 B.2.1): a DEFEND to the own MAC delivered whole and uncounted; a PROBE, an ANNOUNCE and every reserved message_type there, and a DEFEND to a foreign unicast, never delivered and counted once each; a DEFEND to the own MAC for a range beside this entity's dropped uncounted; a multicast DEFEND still delivered; a DEFEND cut at byte 14 (no message_type: counted) and at byte 15 (no range: uncounted), then the next DEFEND delivered |
 | D0, D1 | the ring fills to its last whole record; a frame the space cannot hold, or one over the channel's limit, counts in RX_DROP and never touches an unread record |
 | N0 | RX_DROP, RATE_DROP, TX_ERR and RX_PASS of every channel by value (#1321), each count of a channel different from its other three |
+| N1 to N5 | the entries that the image has not (#1431, [`suite_entries.hpp`](suite_entries.hpp)), with a value of its own in each one it has: every register of every missing source, sink and bound talker is tried, and their number is the one the contract and the two counts give (N1); each reads 0 after a write of ones, right behind a read of ID (N2); none of these writes moves a register, a field of `pub_o` or a field of `face_o` of an entry that the image has (N3); while a commit waits, such a write is not refused and not counted, and one to the last source and the last sink is (N4); a write of a missing register with a partial strobe is refused and counted, as at any address (N5). With all sixteen entries nothing is missing, and N1 expects 0. That the last entry works is in the checks of each block, which go up to it: R1, Q12, P1, P2, F1 |
 | T0, T1 | the token bucket and its refusal (#917): a burst of its depth passes, the frame past it is held (RX_HEAD covers the burst only) and committed at the next refill, not before, RX_HEAD then covering it, byte for byte and with the NOW_MS of its arrival, and only the frame behind it counts in RATE_DROP; the held frame spends the refill's token, so the next frame is held in its turn; then one frame per refill period, the next held and the one behind it refused, which never reaches the ring |
 | B0 to B4, B7 to B9 | the held frame (#917; #665 ruling item 2), on the AECP channel: fifty READ_DESCRIPTOR commands sent one in flight (#917's workload; a pipelining controller's second command behind a held one is refused), each at line rate as the one before it is delivered, all delivered, in order and byte for byte, none counted anywhere, the burst at once and every later one within one refill period, with no IRQ_STATUS.ERR (B0); three commands back to back on one token: the first delivered at once, the third, behind the held second, dropped and counted in RATE_DROP with ERR, the second delivered at the next refill, the third never (B1); a controller sending a command a millisecond, one in flight, losing none of a hundred (B2, the hardware finding); a reset forgetting the held command, the bucket full again (B3); a tail ahead of RX_HEAD inside the held record leaving no free word, the next frame in RX_DROP, and the held record committed whole once the tail is back in range (B4); the ring filled to room for one more record, which the held one takes: the frame behind it counted in RX_DROP and not RATE_DROP, every unread record and the held one byte for byte (B7); a frame the identity term refuses, one cut inside target_entity_id and one ending before the subtype behind a held one, counted nowhere and setting no ERR, the held record then committed whole (B8); a frame held when FILTER_EN closes its channel committed at the next refill, and nothing more taken or counted (B9) |
 | X0, X1 | TX records leave byte for byte under backpressure, in commit order between ATDECC and MAAP channels; a wrong KIND, non-zero reserved bits in word 1, an unknown interface, a short or long LEN, or a payload past TX_HEAD is refused once and flushes the ring |
@@ -278,7 +288,7 @@ with a `[FAIL]` naming the arm's check. An arm can name two interfaces: its copy
 then holds the contract's two-interface package, skeleton and header, which the
 generator writes over it. The unmodified builds run first as positive controls,
 four in the full campaign: both adapters, with one interface and with two. The
-seventeen of the default `make` (`--quick`) run without them, right behind the
+eighteen of the default `make` (`--quick`) run without them, right behind the
 suite itself. Two arms change a header of the bench, not the RTL.
 
 | Arm | Defect | Caught by |
@@ -442,6 +452,23 @@ bytes and copies; the rest are round 3's. The twins in the host model are in
 | `top-bound-unwritten-word-read-raw` | a word not written since the reset read as stored | Q17, every entry reads 0 after a reset |
 | `rx-bound-valid-kept-through-reset` | BOUND_EID_LO's written flag kept through a reset | Q17, every entry reads 0 after a reset |
 
+The entries of an image (#1431, [`entry_defects.py`](entry_defects.py)) add fourteen.
+Each runs on the image that shows it, sources and sinks in the last column. The
+twins in the host model are the `model-…` rows of `ctrl_mutants.py` that name N2, N4 or N5:
+
+| Arm | Defect | Caught by | Image |
+|---|---|---|---|
+| `top-last-sink-is-a-hole` | the last sink that the image has is not decoded | P1, each sink's entry | 9, 9 |
+| `top-last-talker-is-a-hole` | the same for the last bound talker | Q12, the last entry passes its talker | 2, 2 |
+| `top-sinks-counted-as-sources` | the sinks are counted by the number of sources | P1, each sink's entry | 1, 2 |
+| `top-missing-source-reads-another`, `-sink-`, `-talker-` | the read side goes up to the contract's sixteen: a missing entry gives the word of another one | N2, each reads 0 (no other check fails) | 2, 2 |
+| `top-missing-source-writes-another`, `-sink-`, `-talker-` | the write side goes up to the contract's sixteen: the write lands in another entry | N3, nothing moved (no other check fails) | 2, 2 |
+| `top-missing-sink-refused-in-a-commit` | a write to a missing sink is refused and counted while a commit waits | N4 (no other check fails) | 2, 2 |
+| `top-missing-sink-takes-a-partial-strobe` | a write to a missing sink with a partial strobe is neither refused nor counted | N5 (no other check fails) | 2, 2 |
+| `top-one-sink-is-not-compared` | with one sink the write side does not compare the entry: a missing one is taken for it | N3, nothing moved (no other check fails) | 1, 1 |
+| `rx-copier-walks-past-the-last-entry` | the copier of the bound talkers goes round its whole index, not only the entries that the image has | Q24, one round of the table (no other check fails) | 9, 9 |
+| `bench-first-missing-sink-untried` | the bench leaves the first missing sink out | N1, the number of registers tried (no other check fails) | 2, 2 |
+
 The publication block (lane F-INT) adds fourteen defects in the generated
 skeleton, each planted through both adapters; the twins in the host model
 are in `ctrl_mutants.py`'s table:
@@ -510,7 +537,7 @@ again"), with the windows it lays over one another:
 | `top-read-select-overlaps-another` | CAPS's select also set at ID's offset | S0, and R0 (ID reads ID OR CAPS) |
 | `top-read-window-overlaps-another` (AXI4-Lite) | DA_GATE's select also set at the face block's first word | S0 |
 
-The held frame (#917; #665 ruling item 2) adds eleven, each
+The held frame (#917; #665 ruling item 2, [`held_defects.py`](held_defects.py)) adds eleven, each
 breaking one of its rules; `rx-drop-instead-of-hold` runs in the default
 `make`. Four fixtures follow the changed lines with their defects unchanged:
 `rx-bucket-never-drains` and `rx-refusal-takes-a-token` on the bucket's
@@ -648,7 +675,8 @@ says that none of them looks.
 | the four windows' `*_req_o` and `*_ans_i` | BUSY after a GO in L3 and L4 | F2, F4, T0 to T2 |
 | `evt_i` | G, for the grandmaster's identity and domain | E0 to E3, G0, G1, F8, F9 |
 
-The suite builds the tree's contract and the one of two interfaces. So with
+An image's missing entries are words without a register, and L7 looks at each.
+The suite builds the tree's contract, four images of it and the contract of two interfaces. So with
 eight talkers, with the moved base and with five sinks nothing looks at the dashes, and of a
 read-only register whose value the third column has, only the select is judged.
 
@@ -664,7 +692,14 @@ circuit and that list are wrong together: a register left out, and two
 counters at each other's address. Two are in the bench, which then leaves out
 the last word, or looks at an answer only when one is due: no check fails, and
 the record must have exactly the faults that follow. A run without all five
-contracts and all seventy defects does not start.
+contracts, all five images and all seventy-six defects does not start.
+
+The images are the tree's contract with nine sources and nine sinks, with two and
+two, with one and two, and with one and one, and the contract of two interfaces with five and three.
+What a missing entry must do comes from the same table as every other hole. Six
+defects are planted there: the write side or the read side answers for an entry
+that is missing, the last sink is a hole, a single sink's entry is not compared,
+and the sources or the bound talkers are counted by the other number.
 
 Six defects stand in the contract of five sinks, because the other four cannot
 show them. There each publication and face table has sixteen entries: a span that
@@ -678,9 +713,26 @@ offset's low bit is the right one.
 ```sh
 make -C tb/verilator/mbx
 make -C tb/verilator/mbx run-if2
+make -C tb/verilator/mbx run-entries
 make -C tb/verilator/mbx mutants
 make -C tb/verilator/mbx census
 ```
 
 The pinned Verilator is the repository's (5.050); `VERILATOR=` selects
 another.
+
+## The legs in CI
+
+`make` runs the whole bench. CI runs it in three legs, each on a worker of its
+own. [`ci_run.py`](ci_run.py) deals the cases, and the CI page
+[Mailbox CI ownership](../../../docs/testing/MAILBOX_CI.md) says which leg has
+which. To see the cases, or to run those of one leg:
+
+```sh
+python3 -B tb/verilator/mbx/ci_run.py --list
+python3 -B tb/verilator/mbx/ci_run.py --shard 1/3
+make -C tb/verilator/mbx run-decode DECODE_PART=1/3
+```
+
+The last line runs every third build of the decode check, from the second on.
+Without `DECODE_PART` the target runs them all.

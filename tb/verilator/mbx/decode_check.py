@@ -38,6 +38,16 @@ another one that the generator accepts, so five are built:
                      does not end at a power of two; and a face and a
                      bound-talker block at an odd multiple of their stride
 
+THE IMAGES (#1431). An image builds the entries that it has streams for, by
+the parameters SOURCES_P and SINKS_P; the contract stays. Five images are
+built, and every word of an entry that they have not must be a hole:
+  nine-and-nine      the tracked contract, nine sources and nine sinks
+  two-and-two        the same, two and two
+  one-and-two        the same, one source and two sinks
+  one-and-one        the same, one and one: the smallest that can be built
+  two-interfaces-five-and-three
+                     two interfaces, five sources and three sinks on each
+
 ``--selftest`` plants one defect at a time in the emitted text and requires
 exactly the checks it names to fail on it. Two defects are in the generator's
 own list of read selects. Two are in the bench, which then covers less than
@@ -83,7 +93,11 @@ CHECKS = ("W", "R", "S", "G", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "P", "Z"
 BOUND_REGISTERS = {"BOUND_EID_LO": 0, "BOUND_EID_HI": 1, "BOUND_EN": 2}
 #: The names of the contracts, and how many defects are planted in all: a run with fewer is refused before it starts.
 CONTRACTS = ("tree", "two-interfaces", "eight-talkers", "moved-publication", "five-sinks")
-PLANTS = 70
+#: The images: the contract of each, its sources and its sinks.
+IMAGES = {"nine-and-nine": ("tree", 9, 9), "two-and-two": ("tree", 2, 2), "one-and-two": ("tree", 1, 2),
+          "one-and-one": ("tree", 1, 1),
+          "two-interfaces-five-and-three": ("two-interfaces", 5, 3)}
+PLANTS = 76
 LEAVES = ("KL_mbx_ring.sv", "KL_mbx_rx.sv", "KL_mbx_tx.sv", "KL_mbx_evt.sv")
 
 
@@ -99,6 +113,12 @@ def contracts() -> dict[str, Contract]:
         "five-sinks": with_interfaces(dataclasses.replace(two, pub_sinks=5, bound_talkers=5, face_base=0x6400,
                                                           bnd_base=0x280, bnd_stride=0x80), 2),
     }
+
+
+def with_entries(contract: Contract, sources: int, sinks: int) -> Contract:
+    """The contract as an image of so many streams has it: each table in its place, with the first entries only."""
+    return dataclasses.replace(contract, pub_sources=sources, pub_sinks=sinks,
+                               bound_talkers=min(sinks, contract.bound_talkers))
 
 
 @dataclass(frozen=True)
@@ -143,7 +163,7 @@ def also_written(request: str, kind: str, name: str) -> str:
 
 DEFECTS = (
     Defect("a table's unused entries answer", "eight-talkers",
-           r"\n +&& entry < AW2_C'\(MBX_N_BOUND_C\)", "", 2, ("W", "R", "S", "L7")),
+           r"\n +&& entry < AW2_C'\(BOUND_PER_IF_C\)", "", 2, ("W", "R", "S", "L7")),
     Defect("the read side takes the interface from the offset without its base", "moved-publication",
            r"        rd_pub_if_w = MBX_IF_W_C'\(i\)",
            r"        rd_pub_if_w = MBX_IF_W_C'(rd_off_w >> $clog2(MBX_PUB_STRIDE_C))", 1,
@@ -155,7 +175,7 @@ DEFECTS = (
            r"1 << \$clog2\((MBX_N_PUB_SINKS_C \* MBX_(?:PUB|FACE)_SINK_STRIDE_C)\)", r"\1", 2,
            ("R", "S", "L1", "L2", "L4", "L7", "P", "Z")),
     Defect("the entries past the last sink answer", "five-sinks",
-           r"entry < AW2_C'\(MBX_N_PUB_SINKS_C\) && ", "", 4, ("W", "R", "S", "L7")),
+           r"entry < AW2_C'\(SINKS_P\) && ", "", 4, ("W", "R", "S", "L7")),
     Defect("the read side takes the face block's interface from the offset without its base", "five-sinks",
            r"        rd_face_if_w = MBX_IF_W_C'\(i\)",
            r"        rd_face_if_w = MBX_IF_W_C'(rd_off_w >> $clog2(MBX_FACE_STRIDE_C))", 1,
@@ -311,6 +331,21 @@ DEFECTS = (
     Defect("a write of MAAP_COUNT also gives a timer's command", "tree",
            r"(wr_hit_w\[\d+\] = off_w == AW2_C'\(MBX_REG_TMR_CMD_C\))",
            r"\1 || off_w == AW2_C'(MBX_REG_MAAP_COUNT_C)", 1, ("L7",)),
+    Defect("the write side answers for the sinks that the image has not", "two-and-two",
+           r"(&& \(pub_sink_w \? \(entry < AW2_C'\()SINKS_P", r"\1MBX_N_PUB_SINKS_C", 1, ("W", "L7")),
+    Defect("the read side answers for the sources that the image has not", "one-and-two",
+           r"(rd_face_area_w == 2'd1 && entry < AW2_C'\()SOURCES_P", r"\1MBX_N_PUB_SOURCES_C", 1, ("R", "S", "L7")),
+    Defect("the last sink that the image has is a hole", "nine-and-nine",
+           r"(entry < AW2_C'\(SINKS_P)\)", r"\1 - 1)", 4, ("W", "R", "S", "L1", "L2", "L4", "L7", "P", "Z")),
+    Defect("the sources are counted by the sinks", "two-interfaces-five-and-three",
+           r"src_entry < AW2_C'\(SOURCES_P\)", "src_entry < AW2_C'(SINKS_P)", 2,
+           ("W", "R", "S", "L1", "L2", "L4", "L7", "P", "Z")),
+    Defect("the image's talkers are counted by its sources", "one-and-two",
+           r"\(SINKS_P < MBX_N_BOUND_C\) \? SINKS_P", "(SOURCES_P < MBX_N_BOUND_C) ? SOURCES_P", 1,
+           ("W", "R", "S", "L1", "L2", "L4", "L7", "P", "Z")),
+    Defect("with one sink its entry is not compared", "one-and-one",
+           r"entry < AW2_C'\(SINKS_P\)", "entry < AW2_C'(SINKS_P > 1 ? SINKS_P : MBX_N_PUB_SINKS_C)", 4,
+           ("W", "R", "S", "L7")),
     Defect("the bench leaves the window's last word out", "tree",
            r"for \(unsigned word = 0; word < WORDS; \+\+word\)", "for (unsigned word = 0; word + 1 < WORDS; ++word)", 3,
            faults=one_word_missing),
@@ -626,12 +661,21 @@ def table(contract: Contract, terms: list[str]) -> str:
 
 @dataclass(frozen=True)
 class Run:
-    """One build: the contract, its KL_mbx.sv, the names of the read selects in it, and the bench's main file."""
+    """One build: the contract, its KL_mbx.sv, the names of the read selects in it, and the bench's main file.
+
+    `image` is the contract as the image has it, where it has fewer entries.
+    """
 
     contract: Contract
     text: str
     terms: list[str]
     bench: str
+    image: Contract | None = None
+
+    @property
+    def held(self) -> Contract:
+        """What the built mailbox must answer for."""
+        return self.image or self.contract
 
 
 def build_and_run(run: Run, out: Path, command: list[str], runtime: Path | None = None) -> tuple[int, str]:
@@ -647,10 +691,11 @@ def build_and_run(run: Run, out: Path, command: list[str], runtime: Path | None 
         taken += ["-MAKEFLAGS", f"-o {library.name}"]
     (out / "KL_mbx_pkg.sv").write_text(emit_sv_package(run.contract), encoding="utf-8")
     (out / "KL_mbx.sv").write_text(run.text, encoding="utf-8")
-    (out / "decode_table.hpp").write_text(table(run.contract, run.terms), encoding="utf-8")
+    (out / "decode_table.hpp").write_text(table(run.held, run.terms), encoding="utf-8")
     (out / BENCH.name).write_text(run.bench, encoding="utf-8")
     sources = [out / "KL_mbx_pkg.sv", *(RTL / leaf for leaf in LEAVES), out / "KL_mbx.sv", out / BENCH.name]
-    build = subprocess.run([*command, *taken, "-CFLAGS", f"-I{out} -I{HERE}", "--Mdir", str(out / "obj"),
+    entries = [f"-GSOURCES_P={run.image.pub_sources}", f"-GSINKS_P={run.image.pub_sinks}"] if run.image else []
+    build = subprocess.run([*command, *taken, *entries, "-CFLAGS", f"-I{out} -I{HERE}", "--Mdir", str(out / "obj"),
                             *map(str, sources), "-o", "Vdecode"], capture_output=True, text=True, check=False)
     if build.returncode:
         return -1, build.stdout + build.stderr
@@ -761,21 +806,34 @@ def planted(defect: Defect, text: str) -> str:
 def complete(built: Iterable[str]) -> None:
     """Refuse to start without all the contracts, all the planted defects, and one defect at least for each check."""
     caught = {name for defect in DEFECTS for name in defect.checks}
-    if tuple(built) != CONTRACTS or len(DEFECTS) + len(LIST_DEFECTS) != PLANTS or caught != set(CHECKS):
-        raise SystemExit(f"decode_check: not the contracts {', '.join(CONTRACTS)}, or not {PLANTS} planted defects, "
-                         "or a check without one")
+    if tuple(built) != (*CONTRACTS, *IMAGES) or len(DEFECTS) + len(LIST_DEFECTS) != PLANTS or caught != set(CHECKS):
+        raise SystemExit(f"decode_check: not the contracts and images {', '.join((*CONTRACTS, *IMAGES))}, "
+                         f"or not {PLANTS} planted defects, or a check without one")
+
+
+def part(text: str) -> tuple[int, int]:
+    """INDEX/TOTAL as two numbers: INDEX below TOTAL, and TOTAL no more than the contracts, which are the first runs:
+    so the first run of each part is an unchanged build, whose simulator runtime the other builds of the part use."""
+    index, total = map(int, text.split("/"))
+    if not 0 <= index < total <= len(CONTRACTS):
+        raise ValueError(text)
+    return index, total
 
 
 def main() -> int:
-    """Every contract, then every planted defect if asked."""
+    """Every contract, then every planted defect if asked; or one part of these runs."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("--out", type=Path, required=True, help="the build directory")
     parser.add_argument("--selftest", action="store_true", help="also plant the defects")
     parser.add_argument("--jobs", type=int, default=2, help="builds at once")
+    parser.add_argument("--part", type=part, default=(0, 1), metavar="INDEX/TOTAL",
+                        help="every TOTAL-th run from INDEX on; part 0 also tries the short records")
     args = parser.parse_args()
     command = subprocess.run(["make", "-s", "--no-print-directory", "-C", str(HERE), "print-decode-vflags"],
                              capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
     built = {name: emitted(contract) for name, contract in contracts().items()}
+    built |= {name: dataclasses.replace(built[contract], image=with_entries(built[contract].contract, *entries))
+              for name, (contract, *entries) in IMAGES.items()}
     complete(built)
     # (the build's folder, what is said of it, the build, the checks that must fail, the faults of its record)
     runs: list[tuple[str, str, Run, tuple[str, ...], list[str]]] = [(name, name, run, (), [])
@@ -785,18 +843,20 @@ def main() -> int:
             good = built[d.contract]
             change = {"bench": planted(d, good.bench)} if d.faults else {"text": planted(d, good.text)}
             runs.append((f"defect-{n}", f"planted in {d.contract}: {d.name}", dataclasses.replace(good, **change),
-                         d.checks, d.faults(cases(good.contract, len(good.terms))) if d.faults else []))
+                         d.checks, d.faults(cases(good.held, len(good.terms))) if d.faults else []))
         runs += [(f"list-defect-{n}", f"planted in the generator, {contract}: {name}",
                   emitted(built[contract].contract, change), ("S",), [])
                  for n, (name, contract, change) in enumerate(LIST_DEFECTS)]
+    index, total = args.part
+    runs = runs[index::total]
     out = args.out.resolve()
     first = build_and_run(runs[0][2], out / runs[0][0], command)
     runtime = out / runs[0][0] / "obj"
     with ThreadPoolExecutor(args.jobs) as pool:
         results = [first, *pool.map(lambda r: build_and_run(r[2], out / r[0], command, runtime), runs[1:])]
-    failures = 0 if not args.selftest or short_records_refused() else 1
+    failures = 0 if not args.selftest or index or short_records_refused() else 1
     for (_folder, what, run, checks, faults), (code, output) in zip(runs, results):
-        got, failed = judged(code, output, cases(run.contract, len(run.terms)))
+        got, failed = judged(code, output, cases(run.held, len(run.terms)))
         good = code >= 0 and (got, failed) == (faults, checks)     # a build that fails proves nothing
         said = "; ".join([*got, f"failed: {', '.join(failed) or 'none'}"])
         if not good:

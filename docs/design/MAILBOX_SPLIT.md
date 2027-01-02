@@ -42,7 +42,7 @@ This page explains them.
 ## Contents
 
 - **[What moves, and what the fabric keeps](#what-moves-and-what-the-fabric-keeps)** -- The protocols the bare-metal core runs, what stays in the fabric, and the picture of rings, events and the one interrupt between them.
-- **[One contract, five outputs](#one-contract-five-outputs)** -- The YAML that is the only place a number is written, the five files generated from it, and the drift, cross-output and planted-defect checks.
+- **[One contract, five outputs](#one-contract-five-outputs)** -- The YAML that is the only place a number is written, the five files generated from it, and the drift, cross-output and planted-defect checks; the entries that an image builds.
 - **[Byte order](#byte-order)** -- Fixed bit positions for every 32-bit word, little-endian lanes for frame bytes, network order inside a frame.
 - **[Rings, records and events](#rings-records-and-events)** -- The record shapes, a head published only after the words it covers, MRP first and then commit order across the other channels, the doorbells and their range rule, the coalescing rule that keeps the event ring from ever dropping the last state of a source, and the interrupt levels.
 - **[The ingress filter](#the-ingress-filter)** -- The full tuple per channel and its identity term with their clauses, tagged frames refused by construction, the own MAC per interface, two-sided AECP, FILTER_MISMATCH, the token bucket, the verdict that acts a clock after it is taken, the MRPDU form the SRP channel hands lwSRP, and the frame the bucket holds for its next refill instead of dropping it.
@@ -135,6 +135,33 @@ Versioning: a change that moves or resizes anything raises `major`, and so
 does one that narrows what the filter passes; one that only adds raises
 `minor`. The fabric publishes both in `ID`, and the firmware's `mbx_open()`
 refuses a major it was not built against.
+
+### The entries an image has
+
+The contract has sixteen source entries, sixteen sink entries and sixteen
+bound-talker entries for each interface. An image builds only those that it has
+streams for (#1431). The sixteen stay the limit and fix every address, so the
+contract, its numbers and the firmware are the same for every image. The clock
+stream counts too: an image of eight streams each way has nine and nine. One
+pair of numbers serves every interface of the mailbox.
+
+| What | Where |
+|---|---|
+| The two numbers of an image | `ADP_TALKER_SRC_C` and `ADP_LISTENER_SINK_C` in the shape header that its config generates; the datapath counts its own streams by them |
+| Who reads them for the mailbox | `milan_soc.entity_stream_counts()`, for `MilanNIC` |
+| Who refuses others | `milan_soc.refuse_other_entries()`: a mailbox whose numbers are not the entity's stops the build, because a write to an entry that is not there is lost |
+| The parameters | `MBX_SOURCES_P` and `MBX_SINKS_P` of `KL_chi_top`, `SOURCES_P` and `SINKS_P` of `KL_mbx`; a bound-talker entry is built for each sink |
+| The default | the limit: a user that gives no number has all sixteen |
+
+- **A missing entry** reads 0 and takes no write. The access is answered in the
+  same cycle as any other. A write with every strobe to it is not an error and counts nowhere,
+  also while a commit waits: the contract treats it as the unused words between two registers.
+  A write with a partial strobe is refused and counted, as at any address.
+- **The datapath** sees 0 from a missing entry. It reads none of them, because its own
+  arrays have the same size. The crossing does not change.
+- **The registers with one bit per source** (`DA_GATE`, `LICENCE`,
+  `TALKER_DECL`) and the events keep their sixteen bits.
+- **The host model** follows the same rule after `mbx_model_set_entries()`.
 
 ## Byte order
 
@@ -2101,7 +2128,7 @@ each fail by their kind:
 | Evidence | What it shows |
 |---|---|
 | the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each port of the wrapper cell in one class, every G output's cone ending only at its terminals and the two exclusions; its self-test's planted defects for the class-D census, the [port census](#every-port-one-class) and the [split census](#the-splits-control-face), each refused by its own words, and its controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its rules removed in turn, each letting its arms through. In each shape's split elaboration, each of the 91 rows of the datapath's 19 ctl ports in one class (C 12, F 27, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
-| [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 809 at one interface and 823 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, the four counters of every channel by value, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 854 at one interface, 868 at two |
+| [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 810 at one interface and 824 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, the four counters of every channel by value, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 855 at one interface, 869 at two |
 | the full-tuple filter, in the same suite | a positive control per table row; the tag, destination, EtherType, subtype and identity changed one at a time per row, with `FILTER_MISMATCH` counting each tuple failure once and nothing else; untagged AAF and CRF never delivered; the CONTROLLER_AVAILABLE response delivered, one for another controller dropped, every message_type both ways; the own MAC per interface index; the bucket apart from the filter; the MAAP DEFEND to the own MAC delivered, a PROBE, an ANNOUNCE or a reserved type there and a DEFEND to a foreign unicast refused and counted, and a DEFEND cut before its message_type |
 | `make run-if2` | the same suite on the contract elaborated for two interfaces, written into the build directory by the generator: through both adapters and on the host model, so another interface's own MAC is refused on two real interfaces |
 | the adp channel's bound talkers, in the same suite | each table entry's registers at its own address, an enabled entry's talker passing as ENTITY_AVAILABLE and ENTITY_DEPARTING only, every entry, an entry with `BOUND_EN` clear, a rewritten entry, a field cut short, and the arrival interface's table only (two interfaces in `run-if2`); since round 3, each identity byte at its own position, frames in a row whose match never carries into the next, a word rewritten with `BOUND_EN` still set, and a reset that clears the table again |
@@ -2118,7 +2145,7 @@ each fail by their kind:
 | the publication block's writers, in the host tests (lane F-INT) | the driver's encoding of each register (`D14`); ACMP's binding published before the BIND_RX and UNBIND_RX responses and before the notifier, the settled stream, the stream taken off on leaving settlement, restored bindings at open, a call back from the port refused, and the started level before the BIND_RX response that echoes STREAMING_WAIT and before a START_STREAMING or STOP_STREAMING is reported (`A31`), and the adapter's writes ahead of each response's TX_HEAD on the model, a started move as one `BINDING` write that keeps the stream (`B10` to `B12`), a bound or started move with no settled stream written as `BINDING` alone with `SID_VALID` clear, over the stream an unbind left in `SID_LO` and `SID_HI` (`B13`), and, composed with F5's AECP owner, a START_STREAMING and a STOP_STREAMING each moving the started level in one `BINDING` write before its response's TX_HEAD, within F5's service target (`App.StartAndStopPublishTheStartedLevelBeforeTheirResponse`, two plants in [`aecp_mutants.py`](../../sw/firmware/ctrl/test/aecp_mutants.py) that F5's own tests let through); MAAP's DA gate before each allocation report, on the allocating interface alone at two interfaces (`DaGate*`); SRP's licence before each report, its Domain, slope and Talker declarations before every MRPDU that carries them, read at each record's commit, the Talker declarations published again by a Domain adoption and held after it, the declarations withdrawn before a reset or destroy removes them, and none published by a re-creation refused at any one of its allocations, a source's join among them (`Pub*`), and the publication term of SRP's bound measured (`PollPublicationTermIsMeasuredThroughRealCallbacks`) |
 | the placement switch's SRP comparator, the firmware gate's `srpcmp` arm | [`srp_wire_compare.py`](../../sw/firmware/ctrl/test/srp_wire_compare.py), an independent IEEE 802.1Q Clause 10.8 decoder and transmit-opportunity comparator, which the placement switch compares the two placements' SRP frames with (the ruling of comment 6088423771 keeps it for that switch). Its self-test runs in every firmware gate run, so it cannot rot first: its five named controls, and its 18 named planted wire and comparison defects each present and caught (a report missing any of them fails the arm), among them a dropped, an extra and a duplicated declaration, a wrong attribute or FourPacked event and every malformed length and EndMark |
 | the AECP owner's face, in the host tests (contract 2.3) | on the model, at one and two interfaces: each setting written in its own field, on its own interface, committed and acknowledged before the response that promises it, and a lock's expiry before its notification; the initial publication with `READY` acknowledged before AECP opens, and AECP left closed while it is not (`AppFaceUnacknowledged`); a commit not acknowledged within its bound: IN_PROGRESS with the value in force, the change undone, GET_CONTROL and READ_DESCRIPTOR reporting the value in force, a second change refused and writing nothing, then at `AECP_WAIT_MS` one ENTITY_MISBEHAVING with no notification, the block published again, whole, with the value in force, and the next change acknowledged before its response (`Face.ALateCommitIsOwedAndPublishedAgainWhole`); a commit acknowledged late within the bound: IN_PROGRESS, GET_STREAM_INFO and a notification falling due meanwhile reporting the latency in force, nothing written, then SUCCESS, its notification and the notification that waited (`Face.APendingChangeIsAnsweredOnceTheDatapathTakesIt`); one interface acknowledging and the other not, the one that did given the value in force again at the failure (`Face.APartialAcknowledgementFailsTheChangeUntilEveryInterfaceTakesIt`); a datapath that never acknowledges, the change failing and every later change refused within the service bound, and a lock expiry released at 60 s and notified once LOCK_HELD is taken (`Face.AMissingAcknowledgementFailsTheChangeAndRefusesEveryOther`); a lock expiring while a change waits, notified after it (`Face.ALockThatExpiresWhileAChangeWaitsIsNotifiedOnceTaken`); a change the datapath never takes answered within 120 ms of its IN_PROGRESS and 240 ms of its command, the service bound included, on the model's millisecond clock (`Face.AWaitingChangeIsAnsweredWithinTheInProgressCadence`); the core's side on a mock port: every change refused with what its lock refusal reports and each read answered (`Core.AChangeThePlatformHasNotAppliedPromisesNothing`), each command of `AECP_WAITS` waiting undone and then done or failed (`Core.AChangeThePlatformHasNotAppliedWaitsUndoneAndIsAnsweredOnce`), an expiry notified once applied, through a full ring (`Core.ALockExpiryIsNotifiedOnceThePlatformAppliedTheRelease`), the expired lock read and refused as its owner's until then (`Core.AnExpiredLockHoldsByItsOwnerUntilThePlatformAppliedItsRelease`), SET_SYSTEM_UNIQUE_ID refused as every change is (`Core.ASystemIdChangeWhileOneWaitsIsRefusedAsEveryChangeIs`), and the final response leaving on the interface its command came in on (`Core.AWaitingChangeIsAnsweredOnTheInterfaceItCameIn`); every window read within its bound; GET_AS_PATH's count and each entry through its AVB interface's own window, SUCCESS at 0, 1 and several entries, `AECP_PATH_ITEMS` carried whole and a count past it failing the port at the count (`Face.AsPathIsTheDatapathsSequenceThroughItsOwnWindow`, `Face.AsPathCarriesItsWholeBoundAndFailsACountPastIt`), a word with no answer failing it there (`Face.AnUnansweredAsPathWordFailsItsPortThere`), and AS_PATH_CHANGED's notice carrying the sequence the datapath then serves (`AppFace.AnAsPathChangeNotifiesTheDatapathsSequence`; #897); the store's words; the face events' Table 5.22 notifications |
-| planted defects | every arm of [`mutants.py`](../../tb/verilator/mbx/mutants.py) (`make mutants`; seventeen of them in the default `make`, the merge's MRP first among them), of [`ctrl_mutants.py`](../../sw/firmware/ctrl/test/ctrl_mutants.py) with [`acmp_mutants.py`](../../sw/firmware/ctrl/test/acmp_mutants.py) (`--self-test`) and of [`aecp_mutants.py`](../../sw/firmware/ctrl/test/aecp_mutants.py), each caught by the check it names; each campaign prints its own total. Every filter rule has a defect in the RTL and one in the host model, the held frame's (#917) among them |
+| planted defects | every arm of [`mutants.py`](../../tb/verilator/mbx/mutants.py) (`make mutants`; eighteen of them in the default `make`, the merge's MRP first among them), of [`ctrl_mutants.py`](../../sw/firmware/ctrl/test/ctrl_mutants.py) with [`acmp_mutants.py`](../../sw/firmware/ctrl/test/acmp_mutants.py) (`--self-test`) and of [`aecp_mutants.py`](../../sw/firmware/ctrl/test/aecp_mutants.py), each caught by the check it names; each campaign prints its own total. Every filter rule has a defect in the RTL and one in the host model, the held frame's (#917) among them |
 
 ## Default build
 
@@ -2542,6 +2569,20 @@ route_design
 report_utilization -hierarchical
 report_timing_summary -delay_type max
 ```
+
+The entries of an image (#1431) were measured on 2027-01-02: `KL_mbx` alone,
+without an adapter, out of context on the same part at 10 ns, synthesized and
+placed, not routed. So these figures compare with each other, not with the tables above:
+
+| Sources / sinks | LUT | FF | Slices | LUTs as memory |
+|---|---:|---:|---:|---:|
+| 16 / 16, before the change | 5,764 | 9,016 | 4,230 | 86 |
+| 9 / 9, the 8x8 image | 5,077 | 6,882 | 3,148 | 58 |
+| 2 / 2, the 1x1 TDM8 image | 4,158 | 4,766 | 2,198 | 30 |
+| 1 / 2, the small 1x1 image | 4,087 | 4,607 | 2,033 | 30 |
+
+The block RAM does not change. The 8x8 image saves 687 LUT and 2,134 FF, and the 1x1 TDM8
+image 1,606 LUT and 4,250 FF.
 
 ## Open items
 

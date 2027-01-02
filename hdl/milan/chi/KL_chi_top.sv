@@ -28,7 +28,9 @@ module KL_chi_top
   parameter int unsigned STREAM_IN_P = 1,  //! CHI_SHAPE.STREAM_IN: stream inputs
   parameter int unsigned STREAM_OUT_P = 1,  //! CHI_SHAPE.STREAM_OUT: stream outputs
   parameter int unsigned INTERFACES_P = MBX_N_IF_C,  //! CHI_SHAPE.INTERFACES: the mailbox's interfaces
-  parameter logic [63:0] BUILD_P = '0  //! CHI_BUILD_HI:CHI_BUILD_LO, the image identity
+  parameter logic [63:0] BUILD_P = '0,  //! CHI_BUILD_HI:CHI_BUILD_LO, the image identity
+  parameter int unsigned MBX_SOURCES_P = MBX_N_PUB_SOURCES_C,  //! source entries the image has: its talker streams, the clock stream included
+  parameter int unsigned MBX_SINKS_P = MBX_N_PUB_SINKS_C  //! sink entries the image has: its listener streams, the clock stream included
 ) (
   input  wire                                   clk_i,  //! the control clock
   input  wire                                   rst_n,  //! synchronous active-low reset
@@ -190,7 +192,9 @@ module KL_chi_top
     .phy_mdc_o, .phy_mdio_o, .phy_mdio_oe_o, .phy_mdio_i, .phy_rst_o, .phy_int_i
   );
 
-  KL_mbx u_mbx (
+  KL_mbx #(
+    .SOURCES_P(MBX_SOURCES_P), .SINKS_P(MBX_SINKS_P)
+  ) u_mbx (
     .clk_i, .rst_n, .host_req_i(mbx_req_w), .host_we_i(mbx_we_w), .host_addr_i(mbx_addr_w),
     .host_wdata_i(mbx_wdata_w), .host_be_i(mbx_be_w), .host_ack_o(mbx_ack_w), .host_rdata_o(mbx_rdata_w),
     .irq_o(mbx_irq_w), .ms_tick_p_i, .rx_valid_i, .rx_ready_o, .rx_data_i, .rx_last_i, .rx_if_i, .tx_valid_o,

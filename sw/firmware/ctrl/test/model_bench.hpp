@@ -25,7 +25,16 @@ namespace mbx_tb {
 
 class ModelBench {
  public:
-    explicit ModelBench(mbx_model* model) : m_(model) {}
+    //! `sources` and `sinks` are the entries of the modelled image.
+    explicit ModelBench(mbx_model* model, unsigned sources = MBX_N_PUB_SOURCES, unsigned sinks = MBX_N_PUB_SINKS)
+        : m_(model), sources_(sources), sinks_(sinks) {
+        if (sources != MBX_N_PUB_SOURCES || sinks != MBX_N_PUB_SINKS) {
+            mbx_model_set_entries(m_, sources, sinks);
+        }
+    }
+
+    unsigned sources() const { return sources_; }
+    unsigned sinks() const { return sinks_; }
 
     void reset() {
         mbx_model_reset(m_);
@@ -165,6 +174,8 @@ class ModelBench {
     }
 
     mbx_model* m_;
+    const unsigned sources_;
+    const unsigned sinks_;
     std::uint32_t synced_ = 0;
 };
 

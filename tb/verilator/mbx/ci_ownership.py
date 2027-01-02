@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 OBLIGATIONS = (
-    "run-wb", "run-axil", "run-wrap", "run-cosim",
+    "run-wb", "run-axil", "run-wrap", "run-entries", "run-cosim",
     "run-if2", "run-decode", "mutants-quick", "dma-mutants",
 )
 SOURCE_SUFFIXES = (".c", ".cc", ".cpp", ".cxx", ".c++", ".s", ".sx", ".asm")

@@ -60,7 +60,7 @@ SUITE_SECONDS = {
     "mac_rmon": 9,  # median of 11 runs, 2026-12-28
     "map_query": 114,  # median of 11 runs, 2026-12-28
     "map_records": 163,  # median of 11 runs, 2026-12-28
-    "mbx": 886,  # local: one run from an empty build on four cores, 2026-12-30, with run-decode (#1321)
+    "mbx": 1749,  # serial, before its legs: hosted run 53259172274, 2027-01-02, 1498 s, and #1431's 180 s local x 1.39
     "media_grid_align": 183,  # median of 11 runs, 2026-12-28
     "media_nco": 14,  # median of 11 runs, 2026-12-28
     "media_phase": 1400,  # serial, before its legs: its suite_timeout
@@ -116,6 +116,9 @@ LEG_SECONDS = {
     "media_phase__0": 271,  # median of 11 runs, 2026-12-28
     "media_phase__1": 331,  # median of 11 runs, 2026-12-28
     "media_phase__2": 305,  # median of 11 runs, 2026-12-28
+    "mbx__0": 737,  # local: 2027-01-02, 530 s on four cores x 1.39 (1498 s hosted for about 1075 s local), rounded up
+    "mbx__1": 573,  # local: 2027-01-02, 412 s on four cores x 1.39 (1498 s hosted for about 1075 s local), rounded up
+    "mbx__2": 645,  # local: 2027-01-02, 464 s on four cores x 1.39 (1498 s hosted for about 1075 s local), rounded up
     "milan_dp__0": 788,  # median of 11 runs, 2026-12-28
     "milan_dp__1": 659,  # median of 11 runs, 2026-12-28
     "milan_dp__2": 147,  # median of 11 runs, 2026-12-28

@@ -129,6 +129,10 @@ struct mbx_model {
 	uint32_t rate_set;                              // MBX_MODEL_RATE_SET once a host set them
 	uint16_t rate_burst[MBX_N_CH];                  // tokens a bucket holds, at most 255
 	uint16_t rate_refill_ms[MBX_N_CH];              // ms per refilled token, at least 1
+	// the entries the image has (mbx_model_set_entries), kept across a reset too
+	uint32_t entries_set;                           // MBX_MODEL_ENTRIES_SET once a host set them
+	unsigned sources;
+	unsigned sinks;
 	struct mbx_model_timer timers[MBX_N_TIMERS];
 	// host-written registers
 	uint32_t irq_enable;
@@ -191,6 +195,13 @@ void mbx_model_reset(struct mbx_model *m);
 // arrives after the call is stored past it and never over it.
 #define MBX_MODEL_RATE_SET 0x52415445u
 void mbx_model_set_rate(struct mbx_model *m, unsigned ch, unsigned burst_tokens, unsigned refill);
+
+// The entries the modelled image has, as KL_mbx's SOURCES_P and SINKS_P: its talker and its listener
+// streams, each with its clock stream. An entry past them reads 0 and takes no write. Until a host
+// calls this, the model has the contract's limit; values outside 1 to the limit are clamped. Call it
+// before the first write: it does not clear an entry.
+#define MBX_MODEL_ENTRIES_SET 0x454E5452u
+void mbx_model_set_entries(struct mbx_model *m, unsigned sources, unsigned sinks);
 
 // Milliseconds until a record held for want of a token is committed (the next refill of its
 // channel), or -1 when none is held: a host that sleeps between events wakes for it.

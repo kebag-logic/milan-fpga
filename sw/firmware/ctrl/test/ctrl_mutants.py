@@ -82,6 +82,8 @@ LOOP_OPEN = ("\tmbx_irq_enable(mbx_place(open, MBX_IRQ_ENABLE_RX_LSB, MBX_IRQ_EN
 #: ctrl_loop_service's polls and THE STEP after them.
 #: The model arm's test of one suite group.
 MODEL_GROUP = "Suite/MbxModelGroup.PassesOnTheModel/"
+#: The test of the entries that an image has not, by the image's name.
+MODEL_MISSING = "Suite/MbxModelMissing.EntriesReadZeroAndTakeNoWrite/"
 #: The room the driver reads TX_TAIL for, once the room the last read showed runs short.
 TX_ROOM = ("\t\tt->tail = counter(ch_reg(ch, MBX_CH_REG_TX_TAIL));\n\t\tused = (uint16_t)(head - t->tail);\n"
            "\t\tif (used > words || record > words - used) {\n")
@@ -677,8 +679,8 @@ MUTANTS += (
            "\t\tif (mbx_field(binding, MBX_BINDING_SID_VALID_LSB, MBX_BINDING_SID_VALID_WIDTH) != 0u) {",
            "\t\tif (true) {",
            "model", MODEL_GROUP + "Publication", "P3 with SID_VALID clear the datapath reads the stream_id as 0"),
-    Mutant("model-pub-hole-takes-a-write", "host/mbx_model.c", "m->pub[i][reg / 4u] = value & pub_mask(reg);",
-           "m->pub[i][reg / 4u] = value | (pub_mask(reg) & 0u);",
+    Mutant("model-pub-hole-takes-a-write", "host/mbx_model.c", "m->pub[i][reg / 4u] = value & pub_mask(m, reg);",
+           "m->pub[i][reg / 4u] = value | (pub_mask(m, reg) & 0u);",
            "model", MODEL_GROUP + "Publication", "P4 every hole of every interface block"),
     Mutant("model-pub-started-not-stored", "host/mbx_model.c",
            " |\n\t\t\t       ones(MBX_BINDING_STARTED_LSB, MBX_BINDING_STARTED_WIDTH);", ";",
@@ -690,6 +692,31 @@ MUTANTS += (
     Mutant("model-pub-every-sink-reads-entry-0", "host/mbx_model.c",
            "(MBX_PUB_SINK_BASE + MBX_PUB_SINK_STRIDE * k) / 4u", "MBX_PUB_SINK_BASE / 4u",
            "model", MODEL_GROUP + "Publication", "P2 every field reaches the datapath on its own output"),
+    # the entries the image has not (#1431)
+    Mutant("model-missing-sink-takes-a-write", "host/mbx_model.c", "/ MBX_PUB_SINK_STRIDE >= sinks_of(m)) {",
+           "/ MBX_PUB_SINK_STRIDE >= MBX_N_PUB_SINKS) {",
+           "model", MODEL_MISSING + "EightByEight", "N2 each reads 0 after a write of ones"),
+    Mutant("model-missing-source-takes-a-write", "host/mbx_model.c", "/ MBX_PUB_SRC_STRIDE >= sources_of(m)) {",
+           "/ MBX_PUB_SRC_STRIDE >= MBX_N_PUB_SOURCES) {",
+           "model", MODEL_MISSING + "OneByOne", "N2 each reads 0 after a write of ones"),
+    Mutant("model-missing-talker-takes-a-write", "host/mbx_model.c", "*e < MBX_N_BOUND && *e < sinks_of(m);",
+           "*e < MBX_N_BOUND && sinks_of(m) != 0u;",
+           "model", MODEL_MISSING + "OneByOne", "N2 each reads 0 after a write of ones"),
+    Mutant("model-missing-setting-refused-in-a-commit", "host/mbx_model.c",
+           "/ MBX_FACE_SINK_STRIDE >= sinks_of(m)) {",
+           "/ MBX_FACE_SINK_STRIDE >= (m->fw_busy[0] ? MBX_N_PUB_SINKS : sinks_of(m))) {",
+           "model", MODEL_MISSING + "EightByEight", "N4 while a commit waits a write to a missing entry is not"),
+    Mutant("model-missing-sink-takes-a-partial-strobe", "host/mbx_model.c", "\tif (strobes != 0xFu) {",
+           "\tif (strobes != 0xFu && !(off >= MBX_PUB_BASE + MBX_PUB_SINK_BASE + sinks_of(m) * MBX_PUB_SINK_STRIDE &&\n"
+           "\t\t\t\t off < MBX_PUB_BASE + MBX_PUB_SINK_BASE + MBX_N_PUB_SINKS * MBX_PUB_SINK_STRIDE)) {",
+           "model", MODEL_MISSING + "EightByEight", "N5 a write with a partial strobe to a missing entry is refused"),
+    Mutant("model-entries-lost-in-a-reset", "host/mbx_model.c",
+           "\tif (host_entries) {", "\tif (false && host_entries) {",
+           "model", MODEL_MISSING + "EightByEight", "N2 each reads 0 after a write of ones"),
+    Mutant("model-sources-and-sinks-exchanged", "host/mbx_model.c", "mbx_model_set_entries(m, sources, sinks);",
+           "mbx_model_set_entries(m, sinks, sources);",
+           "model", "Suite/MbxModelImage.PassesOnTheModel/OneSource_Publication",
+           "P1 each interface's registers and each sink's entry read back"),
     # contract 2.3's face block (#665): the model's twins of the RTL's face rules
     Mutant("model-face-window-tag-ignored", "host/mbx_model.c", "if (s->busy && s->tag == tag) {",
            "if (s->busy && (s->tag == tag || s->busy)) {",

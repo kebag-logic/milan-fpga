@@ -43,6 +43,8 @@ def driver(suite: str) -> list[str]:
         # sixteen simultaneous model builds inside one bounded job.
         return command + (["--jobs", str(min(4, len(os.sched_getaffinity(0))))]
                           if suite == "capture_coherence" else [])
+    if suite == "mbx":
+        return [sys.executable, "-B", "tb/verilator/mbx/ci_run.py"]
     return [sys.executable, "scripts/ci_make_cases.py", "--suite", suite,
             "--jobs", str(min(2, len(os.sched_getaffinity(0))))]
 
