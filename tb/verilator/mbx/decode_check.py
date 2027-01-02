@@ -812,7 +812,8 @@ def complete(built: Iterable[str]) -> None:
 
 
 def part(text: str) -> tuple[int, int]:
-    """INDEX/TOTAL as two numbers: INDEX below TOTAL, and TOTAL no more than the contracts."""
+    """INDEX/TOTAL as two numbers: INDEX below TOTAL, and TOTAL no more than the contracts, which are the first runs:
+    so the first run of each part is an unchanged build, whose simulator runtime the other builds of the part use."""
     index, total = map(int, text.split("/"))
     if not 0 <= index < total <= len(CONTRACTS):
         raise ValueError(text)
