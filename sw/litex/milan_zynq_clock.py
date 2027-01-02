@@ -33,6 +33,7 @@ OSCILLATOR_PERIOD_NS = 1e9 / 97.5e6
 def add_board_clock(host: Any, platform: Any, port: int, source: str) -> tuple[Signal, float, Signal]:
     """Add the starter, as `host.starter`; the clock, its rate in Hz, and 1 while the clock runs.
 
+    `host.oscillator` is the net that the starter's clock comes from.
     With "fclk" the clock comes from the chip's one processing system, `host.ps`."""
     if source not in SOURCES:
         raise ValueError(f"clock source {source!r} is not one of {', '.join(SOURCES)}")
@@ -47,6 +48,7 @@ def add_board_clock(host: Any, platform: Any, port: int, source: str) -> tuple[S
         Instance("BUFG", i_I=pad, o_O=clk125),
     ]
     platform.add_period_constraint(raw, OSCILLATOR_PERIOD_NS)
+    host.oscillator = raw
     host.starter = starter = KSZ9031Starter(platform.request("eth_mdio", port), clk125, oscillator, PHY_ADDRESS[port])
     if source == "phy":
         add_boot_clock_constraints(platform, raw, pad)

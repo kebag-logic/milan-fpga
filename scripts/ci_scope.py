@@ -69,13 +69,16 @@ TOP_LEVEL_SUFFIXES = [".md"]
 #: checks the mailbox service figures against compiled headers (#665 F3b).
 #: Builder gate 40 (model_id_ledger.py, #981) holds the entity_model_id
 #: identity table to the descriptor structures it derives. The control host
-#: interface generator's --check compares its reference page (#1095).
+#: interface generator's --check compares its reference page (#1095). The
+#: Zynq-7020 clock starter's test (elaborate's LiteX aggregate) holds the
+#: board page's time of a lost link to the starter's own constants (#1379).
 GATE_READ_DOCS = [
     "docs/AAF_LATENCY_TAPS.md",
     "docs/design/AREA_BUDGET.md",
     "docs/design/MAILBOX_SPLIT.md",
     "docs/design/SPLIT_CONTROL_MEMORY.md",
     "docs/fpga/FPGA_DESIGN.md",
+    "docs/integration/BOARD_ZYNQ7020.md",
     "docs/reference/CHI_CONTRACT.md",
     "docs/reference/FR_NFR.md",
     "docs/reference/MAILBOX_CONTRACT.md",
@@ -307,6 +310,8 @@ def _cases() -> list[Case]:
         (["docs/design/SPLIT_CONTROL_MEMORY.md"], True),
         # The page whose table of deadlines on the wire wire_rows.py compares (#1121).
         (["docs/fpga/FPGA_DESIGN.md"], True),
+        # The board page whose time of a lost link the clock starter's test computes again (#1379).
+        (["docs/integration/BOARD_ZYNQ7020.md"], True),
         # The identity table builder gate 40 holds to the descriptor structures (#981).
         (["docs/reference/PP_DESCRIPTOR_OWNERSHIP.md"], True),
         # Under docs/, a generator, a manifest, a budget or other non-prose.

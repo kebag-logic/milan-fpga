@@ -34,8 +34,8 @@ from milan_zynq_ps import ProcessingSystem  # noqa: E402
 from platforms.zynq7020_test_board import Platform  # noqa: E402
 
 #: The PHY starter's waits in the simulated image, in cycles of the configuration oscillator: MDC at 4 MHz, 31 us
-#: before a start, and 64 cycles in which the PHY's clock must toggle.
-SHORT = {"MDC_HALF": 8, "SAMPLE": 7, "WAIT_BITS": 11, "SEEN_BITS": 6}
+#: before a start, 64 cycles in which the PHY's clock must toggle, and 8 us between two looks at the link.
+SHORT = {"MDC_HALF": 8, "SAMPLE": 7, "WAIT_BITS": 11, "SEEN_BITS": 6, "POLL_BITS": 9}
 
 #: The fields of each bus channel that become ports: those of the ARM's port, and AXI4-Lite's.
 _ADDRESS = ("addr", "burst", "cache", "id", "len", "lock", "prot", "qos", "size")
@@ -133,10 +133,12 @@ def main() -> None:
             with mock.patch.multiple(KSZ9031Starter, **SHORT):
                 design = milan_arm_image.MilanARMImage(platform, str(Path(args.entity_dir).resolve()), port=1)
             pins = set()
-            # what image_bench.sv looks at, by names that no change of the builder moves
+            # what image_bench.sv and run.py look at, by names that no change of the builder moves
             design.crg.starter.running.name_override = "starter_running"
+            design.crg.starter.speed.name_override = "starter_speed"
+            design.crg.starter.full_duplex.name_override = "starter_full_duplex"
+            design.mac.phy_mode.taken.name_override = "phy_mode"
             design.mac.reinit.name_override = "mac_held"
-            design.mac.link_status.fields.speed.name_override = "link_speed"
         os.chdir(out)        # the builder writes the memories' contents beside the design
         verilog = platform.get_verilog(design, ios=pins | platform.constraint_manager.get_io_signals(), name="dut")
     verilog.write("dut.v")

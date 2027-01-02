@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Kebag Logic
 // SPDX-License-Identifier: CERN-OHL-W-2.0
 //! The whole fabric of the ARM's image, as it is exported for Vivado, between a model of the chip's processing system
-//! and one of the PHY. README.md has the checks, I1 to I8. They run in the order I2, I1, I7, I3, I4, I8, I6, I5: I2
-//! needs the first access of all, and I5 stops the clock that a wrong design takes everything from.
+//! and one of the PHY. README.md has the checks, I1 to I8. They run in the order I2, I1, I7, I3, I4, I8, I6, I9, I5:
+//! I2 needs the first access of all, and I5 stops the clock that a wrong design takes everything from.
 
 `default_nettype none
 `define HOST dut.PS7.host
@@ -65,12 +65,16 @@ module bench;
 
   // registers of the datapath (docs/reference/REGISTER_MAP.md)
   localparam int SCRATCH_C = CSR_C + 'h00C, IRQ_STATUS_C = CSR_C + 'h010, IRQ_MASK_C = CSR_C + 'h014;
-  localparam int MAC_LO_C = CSR_C + 'h108, MAC_HI_C = CSR_C + 'h10C, RST_EPOCH_C = CSR_C + 'h720;
+  localparam int MAC_LO_C = CSR_C + 'h108, MAC_HI_C = CSR_C + 'h10C, MAC_STATUS_C = CSR_C + 'h110;
+  localparam int RST_EPOCH_C = CSR_C + 'h720;
   localparam int STRM_SEL_C = CSR_C + 'h800, STRM_SNAP_C = CSR_C + 'h804, STRM_CTRL_C = CSR_C + 'h810;
   localparam int STRM_SID_LO_C = CSR_C + 'h814, STRM_SID_HI_C = CSR_C + 'h818;
   localparam int STRM_FMT_LO_C = CSR_C + 'h824, STRM_FMT_HI_C = CSR_C + 'h828, STRM_PDUS_C = CSR_C + 'h858;
   localparam int STRM_CNT_C = CSR_C + 'h830;       // nine counters of the stream's events, MEDIA_LOCKED the first
-  localparam logic [31:0] LINK_CHANGE_C = 32'h2;   // bit 1 of IRQ_STATUS
+  localparam logic [31:0] LINK_CHANGE_C = 32'h2;   // bit 1 of IRQ_STATUS: another speed
+  // MAC_STATUS: full duplex, two bits of speed, link up; and the PHY's register 31, bits 6 to 3
+  localparam logic [3:0] GIGABIT_C = 4'b1101, NO_LINK_C = 4'b1100, HUNDRED_C = 4'b1010;
+  localparam logic [3:0] PHY_GIGABIT_C = 4'b1001, PHY_HUNDRED_C = 4'b0101;
 
   localparam int OFFER_C = 4;                      // clocks from the end of the reset to the first access
 
@@ -249,10 +253,81 @@ module bench;
   endtask
   localparam int BESIDE_FROM_C = -10, BESIDE_TO_C = 60;   // the monitor is done well before the last one
 
-  //! Wait at most `limit` ns until the starter is done and the link guard has let the port and then the MAC go.
+  //! MAC_STATUS says `want` within some looks of the starter at the PHY.
+  task automatic link_reads(input logic [3:0] want, input string what);
+    logic [31:0] got = '1;
+    for (int n = 0; n < 30 && got !== 32'(want); n++) begin
+      #10us;
+      `HOST.rd(MAC_STATUS_C, got);
+    end
+    need(got === 32'(want), $sformatf("MAC_STATUS reads %h, not %h, %s", got, want, what));
+  endtask
+
+  //! Take every event of the mailbox: how many tell of the link, and what the last of them says.
+  task automatic link_events(output int count, output bit level);
+    logic [31:0] head, tail, word;
+    count = 0; level = 1'b0;
+    `HOST.rd(MBX_C + MBX_REG_EVT_HEAD, head);
+    `HOST.rd(MBX_C + MBX_REG_EVT_TAIL, tail);
+    for (int n = 0; n < MBX_EVT_WORDS && 16'(tail + n) != 16'(head); n += MBX_EV_WORDS) begin
+      `HOST.rd(MBX_C + MBX_EVT_BASE + 4 * ((tail + n) % MBX_EVT_WORDS), word);
+      if (word[MBX_EVREC_W0_TYPE_LSB +: MBX_EVREC_W0_TYPE_WIDTH] != MBX_EV_TYPE_LINK) continue;
+      `HOST.rd(MBX_C + MBX_EVT_BASE + 4 * ((tail + n + 1) % MBX_EVT_WORDS), word);
+      level = word[MBX_EV_LINK_W1_UP_LSB];
+      count = count + 1;
+    end
+    `HOST.wr(MBX_C + MBX_REG_EVT_TAIL, head);
+  endtask
+
+  //! The PHY loses its link and has one in another mode at once, or none. The ARM reads the same everywhere.
+  task automatic relink(input logic [6:3] mode, input logic [3:0] want, input string what);
+    int count; bit level;
+    link_events(count, level);
+    phy.link('0); phy.link(mode);
+    link_reads(want, what);
+    #5us reads(MBX_C + MBX_REG_LINK, 32'(want[0]), {"the mailbox's LINK, ", what});
+    link_events(count, level);
+    need(count == 1 && level == want[0], $sformatf("%0d link events, the last says %b, %s", count, level, what));
+  endtask
+
+  // MAC_STATUS as its register would read it, at each of its clocks. Between two calls of `watch_mode` the speed and
+  // duplex may be the ones before or the ones after, nothing else, and they change once, with the link down.
+  wire        registers_clk = dut.milan_datapath.csr.aclk;
+  wire  [3:0] status_w = {dut.milan_datapath.csr.i_full_duplex, dut.milan_datapath.csr.i_speed,
+                          dut.milan_datapath.csr.i_link_up};
+  logic [3:0] status_before = '0;
+  logic [2:0] mode_from = '0, mode_to = '0;
+  bit         mode_watched = 1'b0;
+  int         mode_changes = 0, mode_clocks = 0, modes_wrong = 0;
+  always @(posedge registers_clk) begin
+    if (mode_watched) begin
+      mode_clocks = mode_clocks + 1;
+      if (status_w[3:1] != status_before[3:1]) mode_changes = mode_changes + 1;
+      if ((status_w[3:1] !== mode_from && status_w[3:1] !== mode_to) || (status_w[3:1] != status_before[3:1] && status_w[0]))
+        modes_wrong = modes_wrong + 1;
+    end
+    status_before = status_w;
+  end
+
+  //! The PHY's link goes to another mode: bits 6 to 3 of its register 31, and the MAC_STATUS that follows.
+  task automatic change_mode(input logic [6:3] mode, input logic [3:0] want);
+    string what = $sformatf("from mode %b to %b", status_w[3:1], want[3:1]);
+    if (!held[now]) return;                        // one finding is enough: a dead bus would take minutes
+    mode_from = status_w[3:1]; mode_to = want[3:1];
+    mode_changes = 0; mode_clocks = 0; modes_wrong = 0; mode_watched = 1'b1;
+    phy.link('0); phy.link(mode);
+    link_reads(want, what);
+    mode_watched = 1'b0;
+    need(modes_wrong == 0, $sformatf("MAC_STATUS has a mode that the PHY never had in %0d clocks, %s", modes_wrong, what));
+    need(mode_changes == 1 && mode_clocks > 500, $sformatf("%0d changes in %0d clocks, %s", mode_changes, mode_clocks, what));
+  endtask
+
+  //! Wait at most `limit` ns until the starter is done and the link guard has let the port and then the MAC go. Then
+  //! the link must be reported.
   task automatic port_ready(input int limit, input string what);
     for (int n = 0; n < limit && !(running && !held_w && !mac_held_w); n += 100) #100;
     need(running && !held_w && !mac_held_w, $sformatf("the port runs %s", what));
+    link_reads(GIGABIT_C, what);
     #20us;
   endtask
 
@@ -374,13 +449,31 @@ module bench;
     `HOST.wr(CHI_C + CHI_REG_IRQ_ENABLE, 1 << CHI_IRQ_ENABLE_CSR_LSB);
     line(1'b0, "with the enables alone");
     for (int n = 1; n <= 2; n++) begin
-      if (n == 1) force dut.link_speed = 2'd1; else force dut.link_speed = 2'd2;
-      line(1'b1, $sformatf("at change %0d of the link", n));
+      relink(n == 1 ? PHY_HUNDRED_C : PHY_GIGABIT_C, n == 1 ? HUNDRED_C : GIGABIT_C,
+             n == 1 ? "at 100 Mb/s, which this port cannot use" : "at 1000 Mb/s again");
+      line(1'b1, $sformatf("at change %0d of the speed", n));
       reads(CHI_C + CHI_REG_IRQ_STATUS, 1 << CHI_IRQ_STATUS_CSR_LSB, "CHI_IRQ_STATUS");
       `HOST.wr(IRQ_STATUS_C, LINK_CHANGE_C);
       line(1'b0, $sformatf("once change %0d is served", n));
     end
     `HOST.wr(CHI_C + CHI_REG_IRQ_ENABLE, 0);
+    relink('0, NO_LINK_C, "without a cable");
+    phy.link(PHY_GIGABIT_C);
+    link_reads(GIGABIT_C, "with the cable again");
+
+    check("I9");
+    for (int n = 0; n < 4; n++) begin              // other bits change each time, one alone and several at once
+      change_mode(4'b0010, 4'b0000);               // 10 Mb/s half duplex
+      change_mode(4'b0101, 4'b1010);               // 100 full
+      change_mode(4'b1000, 4'b0100);               // 1000 half
+      change_mode(4'b0100, 4'b0010);               // 100 half
+      change_mode(PHY_GIGABIT_C, GIGABIT_C);
+      change_mode(4'b0011, 4'b1000);               // 10 full
+      change_mode(PHY_GIGABIT_C, GIGABIT_C);
+      #137ns;                                      // another phase of the clocks
+    end
+    phy.link(PHY_GIGABIT_C);                       // also after a finding in another mode
+    link_reads(GIGABIT_C, "after the modes");
 
     check("I5");
     `HOST.wr(SCRATCH_C, 32'h0125_0125);
@@ -391,12 +484,13 @@ module bench;
     // by a timer of its own: in a design that takes its bus clock from there, the next access waits for this
     fork #205us phy.clk125_stopped = 1'b0; join_none
     #5us need(held_w && !running, "the port is held without the 125 MHz");
+    link_reads(NO_LINK_C, "without the 125 MHz");
     every_block();
     `HOST.wr(SCRATCH_C, 32'h0125_0125);
     need(phy.clk125_stopped && clk125_edges == clk125_seen, "every access is over before the 125 MHz comes back");
     wait (!phy.clk125_stopped);
     port_ready(3_000_000, "once the 125 MHz is back");
-    need(phy.starts > starts, "the starter has set the PHY up again");
+    need(phy.starts == starts, "the PHY kept its settings and is not told to negotiate");
     reads(SCRATCH_C, 32'h0125_0125, "SCRATCH after it");
     reads(RST_EPOCH_C, epoch, "RST_EPOCH after it");
     every_block();
