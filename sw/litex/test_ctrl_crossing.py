@@ -13,8 +13,9 @@ for the datapath and compares the nets at the instances with a list of its own.
       too, and for no other (#1431)
 
 Each run also plants its defects: in copies of the module headers, which the builder must refuse by the port's name,
-and in the builder's joins, which J1 to J3 must catch, or J4 alone. A sweep declares each port of the join wrongly in
-every way that the test knows, one at a time, and none may be accepted.
+in the mailbox's numbers, which it must refuse too, and in the builder's joins, which J1 to J3 must catch, or J4
+alone. A sweep declares each port of the join wrongly in every way that the test knows, one at a time, and none may
+be accepted.
 Exit 0 when every check holds and every defect is seen, 1 otherwise.
 """
 
@@ -74,7 +75,7 @@ class Joined(Module):
         with mock.patch.object(milan_soc, "add_milan_datapath"):     # MilanNIC without its sources and its instance
             entries = milan_soc.MilanNIC(None, None, entity_gen_dir=entity_gen_dir).mailbox_entries
         datapath = SimpleNamespace(ctl=ctl, milan_cd="milan", irq_csr=Signal(), num_streams=1,
-                                   mailbox_entries=entries)
+                                   mailbox_entries=entries, entity_gen_dir=entity_gen_dir)
         self.submodules.dma = milan_soc.CtrlMailboxDma((contract.window_bytes // 4 - 1).bit_length())
         self.submodules.mailbox = milan_soc.CtrlMailbox(soc, soc.sys_clk_freq, contract, self.dma, dp=datapath)
         self.specials += Instance("milan_datapath", i_axis_clk=ClockSignal("milan"),
@@ -213,10 +214,10 @@ def on_headers(work: Path, name: str, old: str, new: str) -> dict[str, bool]:
         milan_soc.CTRL_HDL = TRACKED
 
 
-def refused(work: Path, what: str, name: str, old: str, new: str, words: str) -> bool:
-    """Whether the builder refuses a planted header by the words given."""
+def refused(what: str, words: str, build: Callable[[], object]) -> bool:
+    """Whether the builder refuses a planted defect by the words given."""
     try:
-        on_headers(work, name, old, new)
+        build()
         said = "accepted"
     except ValueError as error:
         said = str(error)
@@ -301,7 +302,7 @@ def aliased(find: Callable, near: dict, far: dict, plain: dict) -> dict:
 
 def planted(work: Path) -> bool:
     """Every planted defect refused by the builder or caught by the checks."""
-    results = [refused(work, *plant) for plant in REFUSED]
+    results = [refused(what, words, functools.partial(on_headers, work, *edit)) for what, *edit, words in REFUSED]
     results.append(swept(work))
     find = milan_soc.ctrl_crossing.joins
     for what, wrong, expected in (("two windows' answers exchanged", swapped, ("J1",)),
@@ -323,7 +324,9 @@ def planted(work: Path) -> bool:
                         ("the sources given as the sinks", lambda given: given
                              | {"MBX_SOURCES_P": given["MBX_SINKS_P"], "MBX_SINKS_P": given["MBX_SOURCES_P"]})):
         with mock.patch.object(milan_soc, "_chi_form", lambda *args, wrong=wrong, **more: wrong(form(*args, **more))):
-            verdicts = check()
+            results.append(refused(what, "the image's entity has", check))
+            with mock.patch.object(milan_soc, "refuse_other_entries"):      # a builder that does not compare
+                verdicts = check()
         results.append(caught(what, verdicts, {name for name in verdicts if name.startswith("J4")}))
     counts = milan_soc.entity_stream_counts
     with mock.patch.object(milan_soc, "entity_stream_counts", lambda _config: counts(None)):

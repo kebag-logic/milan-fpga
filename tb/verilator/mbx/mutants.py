@@ -803,13 +803,14 @@ ARMS += tuple(Arm(*row) for row in entry_defects.ROWS)
 #: One defect per leaf and one in the skeleton, one in the filter's tuple, one
 #: in the publication block, one in the face block, one per timing cut (#870)
 #: the held record's (#917), the merge's MRP first (#1109), the
-#: registered choice and occupancy (#1417), and the room's (#1424): the arms the suite's default target runs.
+#: registered choice and occupancy (#1417), the room's (#1424), and a missing entry (#1431): the arms the suite's
+#: default target runs.
 QUICK = ("rx-lanes-big-endian", "tx-refusal-no-flush", "evt-tick-count-lost", "top-partial-strobe-accepted",
          "rx-dst-ignored", "top-pub-sid-valid-held-high", "top-face-identify-from-cur-config",
          "top-read-mux-on-the-bus", "rx-head-published-one-cycle-early", "rx-ring-port-zeroed-by-the-decision",
          "rx-verdict-acts-unregistered", "top-read-select-overlaps-another", "rx-drop-instead-of-hold",
          "tx-commit-order-only", "evt-count-lost-in-the-choice", "tx-occupancy-of-another-channel",
-         "rx-drains-before-the-room-is-known")
+         "rx-drains-before-the-room-is-known", "top-missing-sink-writes-another")
 
 
 def recipe() -> list[str]:

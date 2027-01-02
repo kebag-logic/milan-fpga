@@ -55,7 +55,7 @@ std::vector<std::uint32_t> Suite<Bench, Check>::bound_words() {
     return out;
 }
 
-// N1 to N4: every entry the image has holds a value of its own; then each
+// N1 to N5: every entry the image has holds a value of its own; then each
 // register of each missing one is written with ones and read right behind ID,
 // which is never 0.
 template <class Bench, class Check>
@@ -110,6 +110,14 @@ void Suite<Bench, Check>::check_missing_entries() {
     ck_.that("N4 while a commit waits a write to a missing entry is not refused, and one to the last source or the "
              "last sink the image has is",
              after_missing == refused && rd(MBX_REG_BUS_ERR) == after_missing + 2u * MBX_N_IF);
+
+    // the bus carries whole words: a partial strobe is refused at every address
+    const std::uint32_t before_partial = rd(MBX_REG_BUS_ERR);
+    for (const std::uint32_t off : missing) {
+        b_.write(off, 0xFFFFFFFFu, 0x7);
+    }
+    ck_.dec("N5 a write with a partial strobe to a missing entry is refused and counted, as at any address",
+            rd(MBX_REG_BUS_ERR) - before_partial, missing.size());
 }
 
 }  // namespace mbx_tb

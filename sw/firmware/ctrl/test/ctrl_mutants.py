@@ -706,6 +706,10 @@ MUTANTS += (
            "/ MBX_FACE_SINK_STRIDE >= sinks_of(m)) {",
            "/ MBX_FACE_SINK_STRIDE >= (m->fw_busy[0] ? MBX_N_PUB_SINKS : sinks_of(m))) {",
            "model", MODEL_MISSING + "EightByEight", "N4 while a commit waits a write to a missing entry is not"),
+    Mutant("model-missing-sink-takes-a-partial-strobe", "host/mbx_model.c", "\tif (strobes != 0xFu) {",
+           "\tif (strobes != 0xFu && !(off >= MBX_PUB_BASE + MBX_PUB_SINK_BASE + sinks_of(m) * MBX_PUB_SINK_STRIDE &&\n"
+           "\t\t\t\t off < MBX_PUB_BASE + MBX_PUB_SINK_BASE + MBX_N_PUB_SINKS * MBX_PUB_SINK_STRIDE)) {",
+           "model", MODEL_MISSING + "EightByEight", "N5 a write with a partial strobe to a missing entry is refused"),
     Mutant("model-entries-lost-in-a-reset", "host/mbx_model.c",
            "\tif (host_entries) {", "\tif (false && host_entries) {",
            "model", MODEL_MISSING + "EightByEight", "N2 each reads 0 after a write of ones"),

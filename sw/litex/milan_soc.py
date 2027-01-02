@@ -614,6 +614,7 @@ class MilanNIC(LiteXModule):
         self.num_streams = int(num_streams)
         #: the sources and the sinks this image's mailbox holds an entry for (#1431)
         self.mailbox_entries = entity_stream_counts(entity_gen_dir)
+        self.entity_gen_dir = entity_gen_dir
         add_milan_datapath(self, platform, axil, desc_base=desc_base,
                            resp_base=resp_base,
                            extra_ports=dict(board_ports or {}, o_o_identify=self.identify),
@@ -3549,7 +3550,7 @@ class CtrlMailbox(LiteXModule):
     def __init__(self, soc: SoCCore, sys_clk_freq: int, contract: object, dma: CtrlMailboxDma,
                  dp: object = None) -> None:
         from litex.soc.interconnect import wishbone
-        chi = ctrl_chi_form(soc, contract, dp)
+        self.form = ctrl_chi_form(soc, contract, dp)
         csr = getattr(soc, "ctrl_chi_csr", None)
         from litex.soc.interconnect.csr_eventmanager import EventManager, EventSourceLevel
         self.bus = wishbone.Interface(data_width=32, adr_width=30)
@@ -3586,7 +3587,7 @@ class CtrlMailbox(LiteXModule):
             self.specials += MultiReg(held, csr_irq)
         window = self.bus
         self.specials += Instance("KL_chi_top",
-            **{f"p_{name}": value for name, value in chi.items()},
+            **{f"p_{name}": value for name, value in self.form.items()},
             i_clk_i=ClockSignal("sys"), i_rst_n=~ResetSignal("sys"),
             i_wb_cyc_i=window.cyc, i_wb_stb_i=window.stb, i_wb_we_i=window.we,
             i_wb_adr_i=window.adr, i_wb_dat_i=window.dat_w, i_wb_sel_i=window.sel,
@@ -3604,6 +3605,7 @@ class CtrlMailbox(LiteXModule):
         if contract.interfaces != 1:
             raise ValueError(f"the split placement connects one datapath interface; the contract has "
                              f"{contract.interfaces}")
+        refuse_other_entries(self.form, dp.entity_gen_dir)
         # each ctl port leaves `ctl` as it is joined, so that one left over is seen
         ctl, milan_cd = dict(dp.ctl), dp.milan_cd
         # the frames: bytes and their last flag, each way through an async FIFO
@@ -3668,6 +3670,7 @@ class ArmWindow(LiteXModule):
         self.ms_tick = Signal()
         self.sync += If(ms_cnt == ms_div - 1, ms_cnt.eq(0), self.ms_tick.eq(1)).Else(
             ms_cnt.eq(ms_cnt + 1), self.ms_tick.eq(0))
+        self.form = arm_chi_form(sys_clk_freq, contract, dp)
         face, side, csr_irq = ctrl_mailbox_face_ports(contract), _idle_frames(contract), Signal()
         if dp is not None:
             self._split(contract, dp, face, side)
@@ -3679,7 +3682,7 @@ class ArmWindow(LiteXModule):
         self.irq = Signal()
         n_if = contract.interfaces
         self.specials += Instance("KL_chi_top",
-            **{f"p_{name}": value for name, value in arm_chi_form(sys_clk_freq, contract, dp).items()},
+            **{f"p_{name}": value for name, value in self.form.items()},
             i_clk_i=ClockSignal("sys"), i_rst_n=~ResetSignal("sys"),
             **_idle_wishbone_slave(), **_axil_slave_ports(beats), **csr.master_ports(), **_idle_mover(),
             i_csr_irq_i=csr_irq, i_ms_tick_p_i=self.ms_tick, o_irq_o=self.irq, o_reload_p_o=Signal(),
@@ -3769,6 +3772,15 @@ def _chi_form(bus: str, cpu: str, sys_clk_freq: int, contract: object, dp: objec
                 CTRL_MHZ_P=int(sys_clk_freq) // 1_000_000, DMA_P=int(mover), MOVER_P=0, PHY_PINS_P=0, RELOAD_P=0,
                 STREAM_IN_P=streams, STREAM_OUT_P=streams, INTERFACES_P=contract.interfaces,
                 MBX_SOURCES_P=sources, MBX_SINKS_P=sinks)
+
+
+def refuse_other_entries(form: dict, entity_gen_dir: str | None) -> None:
+    """Refuse a mailbox that has not one entry for each stream of the image's entity (#1431): a write to an entry
+    that is not there is lost, and nothing in the image would say so."""
+    given, streams = (form["MBX_SOURCES_P"], form["MBX_SINKS_P"]), entity_stream_counts(entity_gen_dir)
+    if given != streams:
+        raise ValueError(f"the mailbox has entries for {given[0]} sources and {given[1]} sinks, the image's entity "
+                         f"has {streams[0]} and {streams[1]}")
 
 
 def refuse_fabric_cpu(platform: object | None, cpu: str) -> None:
