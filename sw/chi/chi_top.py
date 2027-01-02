@@ -136,7 +136,10 @@ def emit_sv_wrapper(contract: Contract, core_text: str | None = None) -> str:
     core_text = (REPO / CORE).read_text(encoding="utf-8") if core_text is None else core_text
     core = ports(core_text, "KL_chi_core")
     params = parameters(core_text, "KL_chi_core")
-    mbx = ports(_mailbox_text(contract), "KL_mbx")
+    mbx_text = _mailbox_text(contract)
+    mbx = ports(mbx_text, "KL_mbx")
+    mbx_params = [(kind, f"MBX_{name}", default, doc)
+                  for kind, name, default, doc in parameters(mbx_text, "KL_mbx")]
     core_by, mbx_by = {p.name: p for p in core}, {p.name: p for p in mbx}
     for c, m in HOST_PORT.items():
         if c not in core_by or m not in mbx_by:
@@ -160,8 +163,8 @@ def emit_sv_wrapper(contract: Contract, core_text: str | None = None) -> str:
         sep = "," if i < len(decls) - 1 else ""
         port_lines.append(f"{decl}{sep}  {doc}".rstrip())
     param_lines = []
-    for i, (ptype, name, default, doc) in enumerate(params):
-        sep = "," if i < len(params) - 1 else ""
+    for i, (ptype, name, default, doc) in enumerate(params + mbx_params):
+        sep = "," if i < len(params + mbx_params) - 1 else ""
         param_lines.append(f"  parameter {ptype} {name} = {default}{sep}  {doc}".rstrip())
 
     wires = [f"  logic {core_by[c].width + ' ' if core_by[c].width else ''}{c.rsplit('_', 1)[0]}_w;"
@@ -176,6 +179,7 @@ def emit_sv_wrapper(contract: Contract, core_text: str | None = None) -> str:
         else:
             mbx_conn.append(f".{p.name}")
     param_conn = [f".{name}({name})" for _, name, _, _ in params]
+    mbx_param_conn = [f".{name.removeprefix('MBX_')}({name})" for _, name, _, _ in mbx_params]
 
     def wrap(items: list[str], indent: str) -> list[str]:
         """The connections (or parameter overrides), comma-separated, a few to a line."""
@@ -220,7 +224,9 @@ def emit_sv_wrapper(contract: Contract, core_text: str | None = None) -> str:
         *wrap(core_conn, "    "),
         "  );",
         "",
-        "  KL_mbx u_mbx (",
+        "  KL_mbx #(",
+        *wrap(mbx_param_conn, "    "),
+        "  ) u_mbx (",
         *wrap(mbx_conn, "    "),
         "  );",
         "",

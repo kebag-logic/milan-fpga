@@ -18,6 +18,8 @@ This page is contract version 2.5.
 
 ## Registers
 
+The counts of sources, sinks and bound-talker entries below are the limit. An entry that the image does not have, because it has fewer streams, reads 0 and takes no write; such a write is not counted in `BUS_ERR`.
+
 ### Global registers
 
 Byte offsets from the window base.

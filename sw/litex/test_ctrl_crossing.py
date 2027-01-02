@@ -64,7 +64,8 @@ class Joined(Module):
         contract = milan_soc.ctrl_mailbox_contract()
         soc = SimpleNamespace(cpu=SimpleNamespace(name="vexiiriscv"), sys_clk_freq=100_000_000)
         ctl = milan_soc.ctrl_split_signals()
-        datapath = SimpleNamespace(ctl=ctl, milan_cd="milan", irq_csr=Signal(), num_streams=1)
+        datapath = SimpleNamespace(ctl=ctl, milan_cd="milan", irq_csr=Signal(), num_streams=1,
+                                   mailbox_entries=(2, 2))
         self.submodules.dma = milan_soc.CtrlMailboxDma((contract.window_bytes // 4 - 1).bit_length())
         self.submodules.mailbox = milan_soc.CtrlMailbox(soc, soc.sys_clk_freq, contract, self.dma, dp=datapath)
         self.specials += Instance("milan_datapath", i_axis_clk=ClockSignal("milan"),

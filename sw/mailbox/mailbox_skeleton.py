@@ -152,7 +152,12 @@ def _ports() -> list[str]:
     return [
         "module KL_mbx",
         "  import KL_mbx_pkg::*;",
-        "(",
+        "#(",
+        "  parameter int unsigned SOURCES_P = MBX_N_PUB_SOURCES_C,  "
+        "//! source entries the image has: its talker streams, the clock stream included",
+        "  parameter int unsigned SINKS_P = MBX_N_PUB_SINKS_C  "
+        "//! sink entries the image has: its listener streams, the clock stream included",
+        ") (",
         "  input  wire                          clk_i,          //! the mailbox clock: host port and fabric side",
         "  input  wire                          rst_n,          //! synchronous active-low reset",
         "",
@@ -195,6 +200,18 @@ def _core() -> list[str]:
     """NOW_MS, the request decode and the signals the leaves drive."""
     return [
         "  localparam int unsigned AW2_C = MBX_ADDR_W_C + 2;   //! byte-offset width",
+        "",
+        "  // ---- the entries the image has -------------------------------------------------",
+        "  // The contract gives each table its place and its limit, the parameters how many",
+        "  // of its entries are built: the first ones. The others are holes: they read 0,",
+        "  // take no write, and are 0 at pub_o and face_o.",
+        "  localparam int unsigned BOUND_ENTRIES_C = (SINKS_P < MBX_N_BOUND_C) ? SINKS_P : MBX_N_BOUND_C;"
+        "   //! bound-talker entries: one for each sink",
+        "  if (SOURCES_P < 1 || SOURCES_P > MBX_N_PUB_SOURCES_C || SINKS_P < 1 || SINKS_P > MBX_N_PUB_SINKS_C)"
+        " begin : g_bad_entries",
+        "    $error(\"KL_mbx: %0d sources and %0d sinks are not 1 to %0d and 1 to %0d\",",
+        "           SOURCES_P, SINKS_P, MBX_N_PUB_SOURCES_C, MBX_N_PUB_SINKS_C);",
+        "  end : g_bad_entries",
         "",
         "  // ---- NOW_MS --------------------------------------------------------------",
         "  logic [31:0] now_ms_r;",
@@ -304,7 +321,7 @@ def _bound_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list
             out.append(f"    if (in_entry == {AW}'(MBX_BND_REG_{name}_C)) {pre}bnd_reg_w = 2'd{code};")
     out += [f"    {pre}bnd_at_w    = {found[0]}",
             *(f"                  && {term}" for term in found[1:]),
-            f"                  && entry < {AW}'(MBX_N_BOUND_C)",
+            f"                  && entry < {AW}'(BOUND_ENTRIES_C)",
             f"                  && ({named});",
             f"  end : {pre}bound_decode",
             ""]
@@ -324,9 +341,9 @@ def _pub_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[s
     out = ["  // ---- the publication block: decoded and held here, read by the datapath -----------",
            "  // The strides are powers of two, so an offset's interface, source entry and",
            "  // sink entry are its bit fields; a hole between the registers names none.",
-           "  localparam int unsigned PUB_SW_C = (MBX_N_PUB_SOURCES_C > 1) ? $clog2(MBX_N_PUB_SOURCES_C) : 1;"
+           "  localparam int unsigned PUB_SW_C = (SOURCES_P > 1) ? $clog2(SOURCES_P) : 1;"
            "   //! source index bits",
-           "  localparam int unsigned PUB_KW_C = (MBX_N_PUB_SINKS_C > 1) ? $clog2(MBX_N_PUB_SINKS_C) : 1;"
+           "  localparam int unsigned PUB_KW_C = (SINKS_P > 1) ? $clog2(SINKS_P) : 1;"
            "   //! sink index bits"] if not pre else [
            "  // ---- the publication register the registered read offset names -----------------",
            "  // The base is a multiple of the interface stride too, and each entry table starts",
@@ -375,8 +392,8 @@ def _pub_decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[s
             f"               : {pre}pub_src_w ? ({in_srcs} & {AW}'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;",
             f"    {pre}pub_at_w   = {found[0]}",
             *(f"                 && {term}" for term in found[1:]),
-            f"                 && ({pre}pub_sink_w ? (entry < {AW}'(MBX_N_PUB_SINKS_C) && ({sinks}))",
-            f"                   : {pre}pub_src_w ? (src_entry < {AW}'(MBX_N_PUB_SOURCES_C) && ({srcs}))",
+            f"                 && ({pre}pub_sink_w ? (entry < {AW}'(SINKS_P) && ({sinks}))",
+            f"                   : {pre}pub_src_w ? (src_entry < {AW}'(SOURCES_P) && ({srcs}))",
             f"                   : ({regs}));",
             f"  end : {pre}pub_decode",
             ""]
@@ -389,18 +406,18 @@ def _pub_block(contract: Contract) -> list[str]:
     for r in contract.pub_registers:
         out.append(f"  logic [{_bits(r) - 1}:0] pub_{r.name.lower()}_r [MBX_N_IF_C];   //! {r.name} per interface")
     for r in contract.pub_source_registers:
-        out.append(f"  logic [{_bits(r) - 1}:0] pub_{r.name.lower()}_r [MBX_N_IF_C][MBX_N_PUB_SOURCES_C];"
+        out.append(f"  logic [{_bits(r) - 1}:0] pub_{r.name.lower()}_r [MBX_N_IF_C][SOURCES_P];"
                    f"   //! {r.name} per source")
     for r in contract.pub_sink_registers:
-        out.append(f"  logic [{_bits(r) - 1}:0] pub_{r.name.lower()}_r [MBX_N_IF_C][MBX_N_PUB_SINKS_C];"
+        out.append(f"  logic [{_bits(r) - 1}:0] pub_{r.name.lower()}_r [MBX_N_IF_C][SINKS_P];"
                    f"   //! {r.name} per sink")
     out += ["", "  always_ff @(posedge clk_i) begin : pub_write", "    if (!rst_n) begin",
             "      for (int i = 0; i < int'(MBX_N_IF_C); i++) begin"]
     out += [f"        pub_{r.name.lower()}_r[i] <= '0;" for r in contract.pub_registers]
-    out.append("        for (int s = 0; s < int'(MBX_N_PUB_SOURCES_C); s++) begin")
+    out.append("        for (int s = 0; s < int'(SOURCES_P); s++) begin")
     out += [f"          pub_{r.name.lower()}_r[i][s] <= '0;" for r in contract.pub_source_registers]
     out.append("        end")
-    out.append("        for (int k = 0; k < int'(MBX_N_PUB_SINKS_C); k++) begin")
+    out.append("        for (int k = 0; k < int'(SINKS_P); k++) begin")
     out += [f"          pub_{r.name.lower()}_r[i][k] <= '0;" for r in contract.pub_sink_registers]
     out += ["        end", "      end", "    end else begin"]
     number = mailbox_write.numbers(contract)
@@ -412,6 +429,7 @@ def _pub_block(contract: Contract) -> list[str]:
             out.append(f"        pub_{r.name.lower()}_r[wr_pub_if_r]{entry} <= {_bits(r)}'(wr_data_r & ({_mask(r)}));")
     out += ["    end", "  end : pub_write", "",
             "  always_comb begin : pub_out",
+            "    pub_o = '0;",
             "    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin"]
     out += [f"      {line}" for line in mailbox_types.assignments(contract, "mbx_pub_t", "pub_o[i]")]
     return out + ["    end", "  end : pub_out", ""]
@@ -846,7 +864,7 @@ def _leaves(contract: Contract) -> list[str]:
         "  end : interrupt",
         "  assign irq_o = irq_r;",
         "",
-        "  KL_mbx_rx u_rx (",
+        "  KL_mbx_rx #(.BOUND_PER_IF_P(BOUND_ENTRIES_C)) u_rx (",
         "    .clk_i           (clk_i),", "    .rst_n           (rst_n),",
         "    .ms_tick_p_i     (ms_tick_p_i),", "    .now_ms_i        (now_ms_r),",
         "    .own_eid_i       ({own_eid_hi_r, own_eid_lo_r}),",

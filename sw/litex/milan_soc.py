@@ -612,6 +612,8 @@ class MilanNIC(LiteXModule):
         self.milan_cd = milan_cd
         #: N_STREAMS, its listener and its talker count: the window's SHAPE (#1097)
         self.num_streams = int(num_streams)
+        #: the sources and the sinks this image's mailbox holds an entry for (#1431)
+        self.mailbox_entries = entity_stream_counts(entity_gen_dir)
         add_milan_datapath(self, platform, axil, desc_base=desc_base,
                            resp_base=resp_base,
                            extra_ports=dict(board_ports or {}, o_o_identify=self.identify),
@@ -3758,12 +3760,15 @@ def arm_chi_form(sys_clk_freq: int, contract: object, dp: object = None) -> dict
 
 
 def _chi_form(bus: str, cpu: str, sys_clk_freq: int, contract: object, dp: object, mover: bool) -> dict:
-    """KL_chi_top's parameters, `bus` and `cpu` by the contract's names."""
+    """KL_chi_top's parameters, `bus` and `cpu` by the contract's names. Without a datapath the mailbox holds
+    every entry of its contract."""
     enum = {kind: {v.name: v.value for v in values} for kind, values in _chi_contract().enums.items()}
     streams = dp.num_streams if dp is not None else 0
+    sources, sinks = dp.mailbox_entries if dp is not None else (contract.pub_sources, contract.pub_sinks)
     return dict(BUS_P=enum["BUS"][bus], CPU_P=enum["CPU"][cpu],
                 CTRL_MHZ_P=int(sys_clk_freq) // 1_000_000, DMA_P=int(mover), MOVER_P=0, PHY_PINS_P=0, RELOAD_P=0,
-                STREAM_IN_P=streams, STREAM_OUT_P=streams, INTERFACES_P=contract.interfaces)
+                STREAM_IN_P=streams, STREAM_OUT_P=streams, INTERFACES_P=contract.interfaces,
+                MBX_SOURCES_P=sources, MBX_SINKS_P=sinks)
 
 
 def refuse_fabric_cpu(platform: object | None, cpu: str) -> None:
@@ -5031,6 +5036,17 @@ def _builder_out(entity_gen_dir, name):
     # Instance parameter (p_GPTP_UCODE_HEX_P) and another puts it in a JSON
     # manifest, and neither accepts a PurePath.
     return str(path)
+
+
+def entity_stream_counts(entity_gen_dir: str | None) -> tuple[int, int]:
+    """The image's stream sources and sinks, each with its clock stream: how many the datapath builds.
+
+    Read from the header that milan_datapath includes, and found as its `include is: the config's own copy, or
+    the tracked one of a build without a config."""
+    header = Path(entity_gen_dir or REPO_ROOT / "hdl/common") / "gen/adp_shape_defaults.svh"
+    counts = dict(re.findall(r"^\s*localparam int (ADP_TALKER_SRC_C|ADP_LISTENER_SINK_C)\s*=\s*(\d+);",
+                             header.read_text(encoding="utf-8"), re.M))
+    return int(counts["ADP_TALKER_SRC_C"]), int(counts["ADP_LISTENER_SINK_C"])
 
 
 def _platform_shape(entity_gen_dir):

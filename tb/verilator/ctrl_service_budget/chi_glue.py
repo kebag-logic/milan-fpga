@@ -29,11 +29,13 @@ milan_soc = split_soc.milan_soc
 
 
 class PadDatapath:
-    """What CtrlMailbox reads of a datapath when its _split is overridden: no streams, the bus clock as the
-    datapath's, and the CSR block's interrupt (`irq_csr`), driven by the testbench's SoC."""
+    """What CtrlMailbox reads of a datapath when its _split is overridden: no streams, every entry of the
+    mailbox's contract, the bus clock as the datapath's, and the CSR block's interrupt (`irq_csr`), driven by the
+    testbench's SoC."""
 
-    def __init__(self, irq_csr: Signal | Constant) -> None:
+    def __init__(self, contract: object, irq_csr: Signal | Constant) -> None:
         self.num_streams = 0
+        self.mailbox_entries = (contract.pub_sources, contract.pub_sinks)
         self.milan_cd = 'sys'
         self.irq_csr = irq_csr
 
@@ -44,7 +46,7 @@ class ProductMailbox(milan_soc.CtrlMailbox):
     def __init__(self, soc: object, pads: object, contract: object, dma: object, irq_csr: Signal | Constant) -> None:
         """`contract` is the mailbox's at the build's interface count (mailbox_model.with_interfaces)."""
         self.pads = pads
-        super().__init__(soc, soc.sys_clk_freq, contract, dma, dp=PadDatapath(irq_csr))
+        super().__init__(soc, soc.sys_clk_freq, contract, dma, dp=PadDatapath(contract, irq_csr))
         self.comb += pads.ms_tick.eq(self.ms_tick)
 
     def _split(self, contract: object, dp: object, face: dict, side: dict) -> None:

@@ -428,7 +428,7 @@ ARMS += (
            "(frame_bytes_r == 11'(BOUND_OFFSET_C + 4) || entry_match_r[e])",
            "Q12 an entity_id differing from the entry in [63:32] only"),
     *_both("rx-bound-enable-ignored", "KL_mbx_rx.sv",
-           "entry_live_w[e]       = frame_has_table_w && bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e]\n"
+           "entry_live_w[e]       = frame_has_table_w && bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_P) + e]\n"
            "                              && ",
            "entry_live_w[e] = frame_has_table_w && ",
            "Q12 an entry with BOUND_EN clear, its identity still written"),
@@ -460,19 +460,19 @@ ARMS += (
            "assign {frame_has_table_w, table_if_w} = {1'b1, MBX_IF_W_C'(0)};",
            "Q13 on another interface, or an index with no interface, it reaches no ring"),
     *_both("rx-bound-enable-of-interface-0", "KL_mbx_rx.sv",
-           "bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e]",
+           "bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_P) + e]",
            "bound_en_r[e]",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("top-bound-write-ignores-interface", "KL_mbx.sv",
            "    bnd_if_w    = MBX_IF_W_C'(rel >> $clog2(MBX_BND_STRIDE_C));", "    bnd_if_w    = '0;",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("rx-bound-taps-of-interface-0", "KL_mbx_rx.sv",
-           "entry_byte_equal_w[e] = rx_data_i == entry_byte_w[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];",
+           "entry_byte_equal_w[e] = rx_data_i == entry_byte_w[int'(table_if_w) * int'(BOUND_PER_IF_P) + e];",
            "entry_byte_equal_w[e]   = rx_data_i == entry_byte_w[e];",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("rx-bound-copy-into-interface-0", "KL_mbx_rx.sv",
            "copy_shift_w[k] = copy_step_w && int'(copy_entry_r) == k;",
-           "copy_shift_w[k] = copy_step_w && int'(copy_entry_r) % int'(BOUND_PER_IF_C) == k;",
+           "copy_shift_w[k] = copy_step_w && int'(copy_entry_r) % int'(BOUND_PER_IF_P) == k;",
            "Q13 a talker bound on interface i passes on interface i", 2),
     # round 3: each identity byte against the same byte of every entry, as it
     # arrives: a wrong tap, the copier's bytes in the wrong lanes, a byte left out
@@ -508,7 +508,7 @@ ARMS += (
            "else entry_match_r[e] <= entry_match_r[e];",
            "Q18 one stalled while BOUND_EN is cleared and set again"),
     *_both("rx-bound-live-while-owed", "KL_mbx_rx.sv",
-           " && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];",
+           " && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_P) + e];",
            ";",
            "Q19 one stalled while BOUND_EN is set again alone"),
     # round 4 (R530-2-F1): the verdict reads the table of the interface the frame
@@ -524,7 +524,7 @@ ARMS += (
            "Q22 a bound talker's ENTITY_AVAILABLE with the next frame, on another index, right behind it passes alone",
            2),
     *_both("rx-bound-live-reads-interface-0-owed", "KL_mbx_rx.sv",
-           " && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];",
+           " && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_P) + e];",
            " && !copy_owed_r[e];",
            "Q23 on each interface past the first, one stalled while BOUND_EN is set again alone", 2),
     # the copier: owed by BOUND_EN set and by a word written while it is, giving

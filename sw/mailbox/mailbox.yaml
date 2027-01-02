@@ -93,6 +93,8 @@ magic: 0x4D42          # "MB"
 window_bytes: 0x8000   # host-visible window
 interfaces: 1          # AVB interfaces (link, grandmaster and domain per interface)
 timers: 16             # fabric timer slots
+# The three counts below are the limit and fix the addresses. An entry that the image does not have, because it has
+# fewer streams (KL_mbx's SOURCES_P and SINKS_P), reads 0 and takes no write.
 bound_talkers: 16      # bound-talker entries per interface: one per listener stream (STREAM_INPUT), 16 as
                        # the firmware's ACMP_MAX_SINKS and the saved-state binding block hold
 publication:

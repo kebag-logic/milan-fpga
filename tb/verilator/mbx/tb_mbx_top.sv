@@ -59,7 +59,9 @@ module tb_mbx_top
   parameter int unsigned HOST_P     = 0,  //! 0 Wishbone (KL_mbx_wb), 1 AXI4-Lite (KL_mbx_axil)
   parameter int unsigned BENCH_P    = 0,  //! 1 the bench's noise and probes (#870), 0 the SoC's wiring
   parameter int unsigned WRAP_P     = 0,  //! 1 the mailbox inside KL_chi_top (#1096), 0 the mailbox alone
-  parameter int unsigned WRAP_DMA_P = 0   //! with WRAP_P: 1 the record mover on the mailbox port (DMA_P)
+  parameter int unsigned WRAP_DMA_P = 0,  //! with WRAP_P: 1 the record mover on the mailbox port (DMA_P)
+  parameter int unsigned SOURCES_P  = MBX_N_PUB_SOURCES_C,  //! source entries of the image (#1431)
+  parameter int unsigned SINKS_P    = MBX_N_PUB_SINKS_C     //! sink entries of the image
 ) (
   input  wire                        clk_i,          //! the mailbox clock
   input  wire                        rst_n,          //! synchronous active-low reset
@@ -487,7 +489,7 @@ module tb_mbx_top
       assign unused_noise_w = ^{noise_addr_i, noise_data_i, noise_ctl_i};
     end : g_soc
 
-    KL_mbx u_mbx (
+    KL_mbx #(.SOURCES_P(SOURCES_P), .SINKS_P(SINKS_P)) u_mbx (
       .clk_i         (clk_i),
       .rst_n         (rst_n),
       .host_req_i    (host_req_w),
@@ -537,7 +539,8 @@ module tb_mbx_top
     // The CSR master, the mover's memory port and the PHY pins are not this bench's: the chi suite grades them.
     /* verilator lint_off PINCONNECTEMPTY */
     KL_chi_top #(
-      .BUS_P(HOST_P), .DMA_P(WRAP_DMA_P != 0)  // tb_chi_mbx_window checks HOST_P is the CHI_HOST.BUS value
+      .BUS_P(HOST_P), .DMA_P(WRAP_DMA_P != 0),  // tb_chi_mbx_window checks HOST_P is the CHI_HOST.BUS value
+      .MBX_SOURCES_P(SOURCES_P), .MBX_SINKS_P(SINKS_P)
     ) u_chi (
       .clk_i, .rst_n,
       .wb_cyc_i, .wb_stb_i, .wb_we_i, .wb_adr_i(win_adr_w), .wb_dat_i, .wb_sel_i, .wb_ack_o, .wb_dat_o, .wb_err_o,
