@@ -31788,6 +31788,8 @@ HOST_REFUSALS = (
      "board: missing required key 'target'"),
     ("an FPGA target naming a host PHC owner", "fpga", "board.gptp_owner", "host-phc",
      "board.gptp_owner: ax7101 is an FPGA target"),
+    ("the key of the reset's second cycle (#1435)", "fpga", "board.constraints.floorplan", True,
+     "the reset is now on a global line and needs one. Remove the key"),
     ("an FPGA target with fabric_gptp false", "fpga", "board.features.fabric_gptp", False,
      "fabric_gptp: false is retired (#259)"),
     ("an FPGA target with no gptp section", "fpga", "gptp", HOST_DELETE, "requires a gptp: section"),

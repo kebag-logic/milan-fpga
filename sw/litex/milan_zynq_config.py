@@ -25,7 +25,7 @@ from milan_soc import (AUDIO_IF_SLOTS, REPO_ROOT, argument_parser, audio_tdm_clo
 
 TAKEN = ("num_streams", "audio_interface", "audio_interface_master", "audio_interface_render", "audio_fs_hz",
          "audio_word_bits", "talker_wire_chans", "input_loopback_lane", "no_i2s_playback", "no_render_lpf")
-OTHER_BOARD = ("board", "sys_clk_freq", "gtx_tx_invert", "floorplan", "eth_port", "cpu", "software_profile", "xlen",
+OTHER_BOARD = ("board", "sys_clk_freq", "gtx_tx_invert", "eth_port", "cpu", "software_profile", "xlen",
                "full", "with_spiflash", "flashboot", "timing_opt", "l2_bytes", "uart_baudrate", "cpu_count",
                "ctrl_firmware")
 DECIDED = ("no_latency_taps", "no_datapath_probes", "loopback_lane", "no_rx_mac_filter")

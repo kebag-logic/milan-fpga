@@ -4,9 +4,9 @@
 """Run reset_line_check.tcl without the vendor tool (#1435): each fault stops the build, and each rule is needed.
 
 tclsh runs the real file. The tool's queries are replaced by ones that answer from a small design: a net, its drivers
-and its buffer, the numbers of buffers and of global lines, and the timing path. Each fault changes one answer, and
-must stop the run with its own message. Then each rule is taken out of the file, and the fault that it is for must
-pass: so no other rule hides a missing one.
+and its buffer, two registers that it resets, their timing paths, and the numbers of buffers and of global lines. Each
+fault changes one answer, and must stop the run with its own message. Then each rule is taken out of the file, and the
+fault that it is for must no longer be found: so no other rule hides a missing one.
 """
 
 from pathlib import Path
@@ -18,16 +18,27 @@ import tempfile
 from reset_line import CHECK_TCL
 
 #: The design as it should be: the answers of the queries.
-GOOD = {"nets": "sys_rst", "drivers": "line/O", "kind": "BUFG", "place": "BUFGCTRL_X0Y4", "slack": "3.497",
-        "paths": "p", "buffers": "11", "lines": "32"}
+GOOD = {"nets": "sys_rst", "drivers": "line/O", "kind": "BUFG", "place": "BUFGCTRL_X0Y4",
+        "registers": "a/R b/S", "timed_max": "a/R b/S", "timed_min": "a/R b/S", "excepted_max": "", "excepted_min": "",
+        "buffers": "11", "lines": "32"}
 QUERIES = r"""
 proc many {n} { set found {}; for {set i 0} {$i < $n} {incr i} { lappend found c$i }; return $found }
 proc get_sites {args} { return [many $::lines] }
 proc get_nets {name} { return $::nets }
-proc get_pins {args} { return $::drivers }
+proc get_pins {args} { if {[string match *DIRECTION* $args]} { return $::drivers }; return $::registers }
 proc get_cells {args} { if {"-hierarchical" in $args} { return [many $::buffers] }; return line }
-proc get_timing_paths {args} { return $::paths }
-proc get_property {name object} { return [set ::[dict get {REF_NAME kind LOC place SLACK slack} $name]] }
+# a path is {max or min, its endpoint}
+proc get_timing_paths {args} {
+    set delay [lindex $args [expr {[lsearch $args -delay_type] + 1}]]
+    set found {}; foreach end [set ::timed_$delay] { lappend found [list $delay $end] }; return $found
+}
+proc get_property {name object} {
+    if {$name eq "ENDPOINT_PIN"} { return [lindex $object 1] }
+    if {$name eq "EXCEPTION"} {
+        return [expr {[lindex $object 1] in [set ::excepted_[lindex $object 0]] ? "MultiCycle Path" : ""}]
+    }
+    return [set ::[dict get {REF_NAME kind LOC place} $name]]
+}
 """
 #: Each fault: the answers that differ, the words that the error must have, and the rule that finds it (its condition).
 FAULTS = {
@@ -39,10 +50,15 @@ FAULTS = {
     "two drivers": ({"drivers": "line/O other/Q"}, "2 drivers", "[llength $driver] != 1"),
     "a flip-flop drives it": ({"kind": "FDPE"}, "(FDPE), not by a global buffer", "![string match BUFG* $kind]"),
     "the buffer has no place": ({"place": ""}, "not on a global line", "![string match BUFGCTRL_* $place]"),
-    "no path": ({"paths": ""}, "sees no path", "[llength $path] == 0 || ![string is double -strict "
-                "[get_property SLACK $path]]"),
-    "a path that is not timed": ({"slack": ""}, "sees no path", "[llength $path] == 0 || ![string is double -strict "
-                                 "[get_property SLACK $path]]"),
+    "it resets nothing": ({"registers": ""}, "resets no register", "[llength $registers] == 0"),
+    "two cycles for setup": ({"excepted_max": "b/S"}, "exception for setup, MultiCycle Path, at b/S",
+                             '$exception ne ""'),
+    "two cycles for hold": ({"excepted_min": "b/S"}, "exception for hold, MultiCycle Path, at b/S",
+                            '$exception ne ""'),
+    "a false path for setup": ({"timed_max": "a/R"}, "1 registers that sys_rst resets have no timed path for setup, "
+                               "as b/S", "[llength $untimed] > 0"),
+    "no hold path at all": ({"timed_min": ""}, "2 registers that sys_rst resets have no timed path for hold, as a/R",
+                            "[llength $untimed] > 0"),
 }
 
 

@@ -9,7 +9,12 @@
 #
 #   kl_global_lines_left          before placement: the chip has a global line for each global buffer of the design;
 #   kl_reset_on_global_line NET   after placement, before routing: NET has one driver, this is a global buffer that
-#                                 sits on a global line, and the timing analysis still sees a path through NET.
+#                                 sits on a global line, and NET is timed like any other path (below).
+#
+# One cycle for every register. A timing exception on the reset lets registers leave it in different cycles: one image
+# had such an exception, two cycles, for as long as the reset was slow. So no path through NET may have an exception,
+# and no register that NET resets may be without a timed path, which is what a false path leaves behind. Both are asked
+# for setup and for hold.
 #
 # A check that does not hold is a Tcl error, which ends the batch run: no routing and no bitstream. An empty answer
 # never passes. reset_line_selftest.py runs this file in tclsh, with the tool's queries replaced.
@@ -45,9 +50,37 @@ proc kl_reset_on_global_line {name} {
     if {![string match BUFGCTRL_* $place]} {
         error "RESET-LINE FAIL: the buffer of $name, $cell, is not on a global line but at '$place'"
     }
-    set path [get_timing_paths -through $net -max_paths 1]
-    if {[llength $path] == 0 || ![string is double -strict [get_property SLACK $path]]} {
-        error "RESET-LINE FAIL: the timing analysis sees no path through $name"
+    set registers [get_pins -leaf -of_objects $net -filter {REF_PIN_NAME == R || REF_PIN_NAME == S}]
+    if {[llength $registers] == 0} {
+        error "RESET-LINE FAIL: $name resets no register"
     }
-    puts "RESET-LINE OK: $name on $place from $cell, setup slack [get_property SLACK $path] ns before routing"
+    foreach {kind delay} {setup max hold min} {
+        kl_reset_timed_in_one_cycle $name $net $registers $kind $delay
+    }
+    puts "RESET-LINE OK: $name on $place from $cell, [llength $registers] registers, each timed in one cycle"
+}
+
+# No path through the reset has an exception, and none of its registers is without a path. -max_paths only has to be
+# larger than the number of endpoints (about 11,000): were it too small, registers would be missing and the check fail.
+proc kl_reset_timed_in_one_cycle {name net registers kind delay} {
+    set paths [get_timing_paths -through $net -delay_type $delay -max_paths 200000 -nworst 1]
+    array set timed {}
+    foreach path $paths {
+        set exception [get_property EXCEPTION $path]
+        set timed([get_property ENDPOINT_PIN $path]) 1
+        if {$exception ne ""} {
+            error "RESET-LINE FAIL: $name has a timing exception for $kind, $exception, at\
+                [get_property ENDPOINT_PIN $path]: its registers could leave the reset in different cycles"
+        }
+    }
+    set untimed {}
+    foreach register $registers {
+        if {![info exists timed($register)]} {
+            lappend untimed $register
+        }
+    }
+    if {[llength $untimed] > 0} {
+        error "RESET-LINE FAIL: [llength $untimed] registers that $name resets have no timed path for $kind, as\
+            [lindex $untimed 0]"
+    }
 }

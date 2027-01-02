@@ -68,7 +68,6 @@ board:
     l2_bytes: 0                      # #259 bare-metal cacheless product
     phy: mii-100
     gtx_tx_invert: false
-    floorplan: false
     flashboot: baremetal             # #259: the {bitstream, aem} manifest
     uart_baudrate: 115200
     num_queues: 5

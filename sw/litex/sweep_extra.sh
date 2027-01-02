@@ -68,7 +68,7 @@ main() {
   case "$BOARD" in
     arty)   CFG="${SWEEP_CFG:-configs/endstation_arty_4x4.yaml}"; OPTS=(--board arty);;
     ax7101) CFG="${SWEEP_CFG:-configs/endstation_ax7101_1x1_tdm8.yaml}"
-            OPTS=(--board ax7101 --gtx-tx-invert --floorplan);;
+            OPTS=(--board ax7101 --gtx-tx-invert);;
     *) usage "unknown board $BOARD";;
   esac
   # Check the substitution's status before appending; a missing/invalid

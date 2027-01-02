@@ -4196,9 +4196,14 @@ def _load_board(cfg, path):
     c = _req(brd, "constraints", "board")
     if not isinstance(c, dict):
         raise ConfigError("board.constraints: must be a mapping")
+    if "floorplan" in c:
+        raise ConfigError(
+            "board.constraints.floorplan: this key is gone (#1435). Its one "
+            "effect was to give the system reset two clock cycles, and the "
+            "reset is now on a global line and needs one. Remove the key")
     constraint_keys = {
         "sys_clk_hz", "milan_clk_hz", "l2_bytes", "phy",
-        "gtx_tx_invert", "floorplan", "flashboot", "uart_baudrate",
+        "gtx_tx_invert", "flashboot", "uart_baudrate",
         "num_queues", "eth_port",
     }
     unknown = sorted(set(c) - constraint_keys)
@@ -4211,7 +4216,6 @@ def _load_board(cfg, path):
                                "board.constraints.l2_bytes"),
         phy=_req(c, "phy", "board.constraints"),
         gtx_tx_invert=bool(c.get("gtx_tx_invert", False)),
-        floorplan=bool(c.get("floorplan", False)),
         flashboot=c.get("flashboot", "baremetal"),
         uart_baudrate=int(c.get("uart_baudrate", 115200)),
         num_queues=int(c.get("num_queues", 5)),   # = NUMBER_OF_QUEUES; gate 18c
@@ -5401,8 +5405,6 @@ def emit_board_opts(cfg: dict[str, Any]) -> list[str]:
     opts += ["--milan-clk-freq", _freq(c["milan_clk_hz"])]
     if c["gtx_tx_invert"]:
         opts += ["--gtx-tx-invert"]
-    if c["floorplan"]:
-        opts += ["--floorplan"]
     if c["eth_port"]:
         opts += ["--eth-port", c["eth_port"]]
     # AREA levers, board-level because fit is a board property: every
