@@ -205,7 +205,8 @@ filter table. Register offsets and field positions are the generated
 | X2 | MRP first, then commit order across the other channels (#1109): ACMP, ACMP, then AECP committed behind a stalled ACMP frame leave 1, 1, 2; after an SRP frame, AECP, ACMP, ADP leave as committed; SEQ 0xFFFF before 0x0000; equal SEQs by channel index, not from the channel served last; behind a stalled ACMP frame, two SRP records committed after ACMP, AECP and MAAP records leave next, the rest as committed, every frame whole |
 | X3 | RTL only (`run_tx_timing`, the model's frames leave whole): an SRP record committed while an AECP frame is part sent waits for that frame's last byte, then leaves before the ACMP record committed earlier; the AECP frame is whole. A reset while an AECP frame is part sent: nothing leaves after it until a record is committed, no byte of the cut frame leaves again, and an ADP frame part sent then, with ACMP and SRP records committed behind it, leaves as ADP, SRP and ACMP, each whole |
 | X4 | on the RTL only (#1417, [`suite_evt.hpp`](suite_evt.hpp)): on every channel a record's first byte comes the clocks after `TX_HEAD` that its reads take; a second record committed on the channel in each clock of the first one's scan, reads and check: both leave whole, `TX_ERR` stays 0 |
-| J0 to J9 | on the RTL only (#1417, [`suite_evt.hpp`](suite_evt.hpp)): the clock, the four words and the ring index of every event record, and `EVT_HEAD` after its last word (J0); in each clock around the choice and the post: the link changing back (J1), a second pulse of each counted source (J2), another source, slot or interface coming up (J3), a cancel and a second arm of the timer (J4), the tick switched off (J5), the holdoff epoch ending (J6), `EVT_TAIL` going out of range, three, four and eight words freed in a full ring, and a tick beside the release (J7), and a reset (J8); which deadlines passed, on both sides of 2^31 ms and of 2^16 ms (J9). J4, J5 and J7 also require that the sweep met every clock from two before the post to two after |
+| X5 | on the RTL only (#1417), on every channel: a record of one and of two words more than `TX_HEAD` covers is refused, counted once, and no byte leaves; a ring filled to its last word and committed with one write leaves whole and in order |
+| J0 to J11 | on the RTL only (#1417, [`suite_evt.hpp`](suite_evt.hpp)): the clock, the four words and the ring index of every event record, and `EVT_HEAD` after its last word (J0); in each clock around the choice and the post: the link changing back (J1), a second pulse of each counted source (J2), another source, slot or interface coming up (J3), a cancel and a second arm of the timer (J4), the tick switched off (J5), the holdoff epoch ending and the same or another descriptor changing (J6), `EVT_TAIL` going out of range, three, four and eight words freed in a full ring, and a tick beside the release (J7), and a reset (J8); which deadlines passed, on both sides of 2^31 ms and of 2^16 ms (J9); the order of all sources that waited for room, of two slots and of two descriptors, and with two interfaces that of a change on both in one clock, for each source (J10); more than 2^16 records over the wraps of SEQ and of `EVT_HEAD`, each into a ring just released, with one change more that waits (J11). J4, J5 and J7 also require that the sweep met every clock from two before the post to two after |
 | H0 to H2 | a wrong host counter: an RX_TAIL ahead of RX_HEAD stores nothing (RX_DROP), a TX_HEAD a ring ahead of TX_TAIL is refused (TX_ERR), an EVT_TAIL ahead of EVT_HEAD posts nothing; each recovers once back in range |
 | E0 to E3 | LINK and GM events with their fields and sequence; a link that flaps while the ring is full posts once, with its level at posting; the register LINK reads each interface's level (E3, #1321) |
 | M0 to M2 | a timer expires at its deadline with its arm's tag; a cancel and a replaced arm post nothing; a past deadline expires at once |
@@ -240,7 +241,7 @@ master (AW and W together, BREADY and RREADY high) never exercises:
 The host test runs the same `suite.hpp` on the firmware's mailbox model
 ([`sw/firmware/ctrl/test`](../../../sw/firmware/ctrl/README.md), arm
 `model`), so the model and the RTL answer to one set of expectations; only
-Q18 to Q23, T0 to T2, J0 to J9 and X4 are the RTL's alone.
+Q18 to Q23, T0 to T2, J0 to J11, X4 and X5 are the RTL's alone.
 `run-if2` does the same on two interfaces with the RTL and the model built
 against one generated header.
 
@@ -347,9 +348,18 @@ suite itself. Two arms change a header of the bench, not the RTL.
 | `evt-deadline-halves-apart` | the lower halves decide also if the upper halves differ | J9, a deadline in the next 2^16 ms |
 | `evt-deadline-without-its-upper-half` | a deadline in an earlier 2^16 ms passes only by its lower half | J9, 0xFFFF |
 | `evt-tick-posts-after-its-end` | the tick switched off in the choice clock still posts, with the count 0 | J5, nothing |
+| `evt-counter-change-lost-in-the-post` | the post clears a change of its descriptor in the posting clock | J6, a record in the next epoch |
+| `evt-clears-the-descriptor-of-now` | the post clears the descriptor that is next, not its own | J6, one record each |
 | `evt-epoch-end-forgets-the-post` | a post in an epoch's last clock counts in neither epoch | J6, one record in each epoch |
 | `evt-choice-kept-through-reset` | a reset keeps the choice | J8, the first record of a new ring |
+| `evt-highest-interface-first` | of two interfaces the higher one posts first | J10, two interfaces |
+| `evt-highest-slot-first` | of two expired slots the higher one posts first | J10, in order |
+| `evt-highest-descriptor-first` | of two changed descriptors the higher one posts first | J10, in order |
+| `evt-seq-stays-at-its-top` | SEQ does not wrap | J11, after 2^16 records |
+| `evt-no-room-after-the-wrap` | the room is not counted modulo 2^16 | J11, `EVT_HEAD` wrapped before `EVT_TAIL` |
 | `tx-occupancy-of-another-channel` | the occupancy of the channel scanned last | X4, the first byte on every channel |
+| `tx-header-counted-as-frame-words` | the two header words count as words of the frame | X5, one or two words short |
+| `tx-full-ring-refused` | the last word of the ring cannot be used | X5, a full ring |
 | `rx-tpid-matches-a-tuple` | a C-tag's TPID taken for any tuple's EtherType | Q1, a tagged MSRP frame reaches no ring |
 | `rx-dst-ignored` | the destination MAC never compared | Q2, ADP to another address |
 | `rx-multicast-dst-ignored` | a fixed destination never compared | Q2, MSRP at MVRP's address |

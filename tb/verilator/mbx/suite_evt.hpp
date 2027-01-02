@@ -10,11 +10,14 @@
 //   J3  another source, interface or slot that comes up in the posting clock
 //   J4  a timer cancelled or armed again in each clock around the choice and the post
 //   J5  the tick switched off there
-//   J6  the holdoff epoch that ends there
+//   J6  the holdoff epoch that ends there, and the same or another descriptor that changes there
 //   J7  EVT_TAIL written there, out of the ring's range and in it
 //   J8  a reset there
 //   J9  which deadlines passed
+//   J10 the order of the records, if several sources wait or come up together
+//   J11 SEQ, EVT_HEAD and the room in the ring over their wraps
 //   X4  a transmit record: the clock of its first byte, on every channel, and a second commit while it is checked
+//   X5  a transmit record that is not wholly committed, and a ring that is full to its last word
 //
 // The clocks are counted from the cause at the mailbox's own pins. A pulse in clock c is a count in clock c + 1. The
 // source is chosen there, posts in c + 2, and its four words are written in c + 3 to c + 6. A link level has no flag:
@@ -112,20 +115,23 @@ void Suite<Bench, Check>::expect_records(const std::string& what, const Trace& t
     }
 }
 
+//! An AVB_INFO change on interface `iface` in clock `at`.
+template <class Bench, class Check>
+auto Suite<Bench, Check>::avb_change_at(unsigned at, unsigned iface) {
+    return [this, at, iface](unsigned c) {
+        if (c == at) {
+            b_.raise_face_event(1, iface);
+        }
+    };
+}
+
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_event_clocks() {
     const std::uint32_t i = MBX_N_IF - 1u;
     const std::uint32_t avb = MBX_EV_TYPE_AVB_INFO_CHANGED;
     const std::uint32_t link = MBX_EV_TYPE_LINK;
-    const auto pulse = [&](unsigned at, unsigned iface) {
-        return [this, at, iface](unsigned c) {
-            if (c == at) {
-                b_.raise_face_event(1, iface);
-            }
-        };
-    };
     expect_records("J0 an AVB_INFO change in clock 40 is written in clocks 43 to 46, and nothing else",
-                   traced(100, pulse(40, i)), {{43, {ev_word0(avb, i, 0), 1, 0, 0}}});
+                   traced(100, avb_change_at(40, i)), {{43, {ev_word0(avb, i, 0), 1, 0, 0}}});
     restart_link_down();
     expect_records("J0 a link rise in clock 40 is written in clocks 42 to 45, and nothing else",
                    traced(100, [&](unsigned c) { b_.set_link(c >= 40 ? 1u << i : 0u); }),
@@ -136,7 +142,11 @@ void Suite<Bench, Check>::check_event_clocks() {
                    "apart",
                    traced(100, [&](unsigned c) { b_.set_link(c == 40 ? 1u << i : 0u); }),
                    {{42, {ev_word0(link, i, 0), 1, 0, 0}}, {48, {ev_word0(link, i, 1), 0, 0, 0}}});
+}
 
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_second_pulses() {
+    const std::uint32_t i = MBX_N_IF - 1u;
     const std::uint32_t types[3] = {MBX_EV_TYPE_AVB_INFO_CHANGED, MBX_EV_TYPE_AS_PATH_CHANGED,
                                     MBX_EV_TYPE_AMAP_LIVE_WRITE};
     for (unsigned kind = 1; kind <= 3; ++kind) {
@@ -177,11 +187,17 @@ void Suite<Bench, Check>::check_event_clocks() {
     expect_records("J2 a second grandmaster in the posting clock is in both records", two_gms(42),
                    {{43, {ev_word0(gm, i, 0), 0x44444444u, 0x33333333u, 9}},
                     {49, {ev_word0(gm, i, 1), 0x44444444u, 0x33333333u, 9}}});
+}
 
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_another_source_at_the_post() {
+    const std::uint32_t i = MBX_N_IF - 1u;
+    const std::uint32_t avb = MBX_EV_TYPE_AVB_INFO_CHANGED;
+    const std::uint32_t link = MBX_EV_TYPE_LINK;
     const auto avb_and_link = [&](unsigned link_at) {
         restart_link_down();
         return traced(100, [&](unsigned c) {
-            pulse(40, i)(c);
+            avb_change_at(40, i)(c);
             b_.set_link(c >= link_at ? 1u << i : 0u);
         });
     };
@@ -194,8 +210,8 @@ void Suite<Bench, Check>::check_event_clocks() {
     expect_records("J3 a change on interface 0 that is seen in the posting clock of interface 1 goes second",
                    traced(100,
                           [&](unsigned c) {
-                              pulse(40, 1)(c);
-                              pulse(41, 0)(c);
+                              avb_change_at(40, 1)(c);
+                              avb_change_at(41, 0)(c);
                           }),
                    {{43, {ev_word0(avb, 1, 0), 1, 0, 0}}, {49, {ev_word0(avb, 0, 1), 1, 0, 0}}});
 #endif
@@ -357,6 +373,41 @@ void Suite<Bench, Check>::check_epoch_end() {
 }
 
 template <class Bench, class Check>
+void Suite<Bench, Check>::check_counter_changes_at_the_post() {
+    // descriptor 3 changes in clock 40 and posts in clock 42; the epoch ends in clock 99 + MBX_CTRCHG_HOLDOFF_MS
+    const std::uint32_t i = MBX_N_IF - 1u;
+    constexpr unsigned kPosting = 42;
+    const auto record = [&](unsigned clock, std::uint32_t seq, std::uint32_t index, std::uint32_t now) {
+        return EventRecord{clock, {ev_word0(MBX_EV_TYPE_COUNTERS_CHANGED, i, seq),
+                                   (MBX_CTRCHG_STREAM_INPUT_TYPE << MBX_EV_COUNTERS_CHANGED_W1_TYPE_LSB) |
+                                       (index << MBX_EV_COUNTERS_CHANGED_W1_INDEX_LSB), 0, now}};
+    };
+    const auto then = [&](unsigned at, std::uint32_t index) {
+        restart_link_down();
+        return traced(200 + MBX_CTRCHG_HOLDOFF_MS, [&](unsigned c) {
+            if (c >= 100 && c < 100 + MBX_CTRCHG_HOLDOFF_MS) {
+                b_.raise_ms_tick();
+            }
+            if (c == 40 || c == at) {
+                b_.raise_face_event(0, i, MBX_CTRCHG_STREAM_INPUT_TYPE, c == 40 ? 3u : index);
+            }
+        });
+    };
+    const EventRecord next_epoch = record(102 + MBX_CTRCHG_HOLDOFF_MS, 1, 3, MBX_CTRCHG_HOLDOFF_MS);
+    expect_records("J6 the same descriptor again in the clock before its post: in this record, and none follows",
+                   then(kPosting - 1u, 3), {record(43, 0, 3, 0)});
+    expect_records("J6 the same descriptor again in its posting clock: one more record, in the next epoch",
+                   then(kPosting, 3), {record(43, 0, 3, 0), next_epoch});
+    expect_records("J6 the same descriptor again in the clock after its post: one more record, in the next epoch",
+                   then(kPosting + 1u, 3), {record(43, 0, 3, 0), next_epoch});
+    for (unsigned at = kPosting - 1u; at <= kPosting + 1u; ++at) {
+        expect_records("J6 another descriptor " + std::to_string(static_cast<int>(at) - static_cast<int>(kPosting)) +
+                           " clocks from the post: one record each, six clocks apart, and none in the next epoch",
+                       then(at, 2), {record(43, 0, 3, 0), record(49, 1, 2, 0)});
+    }
+}
+
+template <class Bench, class Check>
 void Suite<Bench, Check>::check_event_room() {
     const std::uint32_t i = MBX_N_IF - 1u;
     const auto tail_is = [](std::uint32_t tail) { return [tail](const auto& t) { return t.evt_tail == tail; }; };
@@ -432,6 +483,120 @@ void Suite<Bench, Check>::check_event_room() {
 }
 
 template <class Bench, class Check>
+void Suite<Bench, Check>::check_event_order() {
+    const auto counters = [](std::uint32_t index) {
+        return (MBX_CTRCHG_STREAM_INPUT_TYPE << MBX_EV_COUNTERS_CHANGED_W1_TYPE_LSB) |
+               (index << MBX_EV_COUNTERS_CHANGED_W1_INDEX_LSB);
+    };
+    // the ring is full, and every source gets something to post, the last of the order first
+    const std::uint32_t i = MBX_N_IF - 1u;
+    restart_link_down();
+    fill_event_ring_with_expiries();
+    b_.face_event(0, i, MBX_CTRCHG_STREAM_INPUT_TYPE, 3);
+    b_.face_event(0, i, MBX_CTRCHG_STREAM_INPUT_TYPE, 2);
+    for (const unsigned kind : {2u, 1u, 3u}) {   // AS_PATH, AVB_INFO, the audio map
+        b_.face_event(kind, i);
+    }
+    wr(MBX_REG_TICK_CTL, 1u << MBX_TICK_CTL_EN_LSB);
+    b_.ms(MBX_TICK_MS);
+    wr(MBX_REG_TMR_DEADLINE, MBX_TICK_MS);
+    wr(MBX_REG_TMR_CMD, timer_command(MBX_TMR_OP_ARM, 9, 0xB9));
+    b_.idle(MBX_N_TIMERS + 2u);   // slot 9 is marked before slot 5 is armed
+    wr(MBX_REG_TMR_CMD, timer_command(MBX_TMR_OP_ARM, 5, 0xB5));
+    b_.idle(MBX_N_TIMERS + 2u);
+    b_.gm_change(i, 0x1111111122222222ull, 3);
+    b_.set_link(1u << i);
+    b_.idle(4);
+    const auto trace = traced(100, [](unsigned) {}, 10, MBX_REG_EVT_TAIL, MBX_EVT_WORDS);
+    const unsigned freed = first_clock(trace, [](const auto& t) { return t.evt_tail == MBX_EVT_WORDS; });
+    const std::array<std::uint32_t, 4> waiting[] = {
+        {ev_word0(MBX_EV_TYPE_LINK, i, 16), 1, 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_GM, i, 17), 0x22222222u, 0x11111111u, 3},
+        {ev_word0(MBX_EV_TYPE_TIMER, 0, 18), timer_word1(5, 0xB5), MBX_TICK_MS, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_TIMER, 0, 19), timer_word1(9, 0xB9), MBX_TICK_MS, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_TICK, 0, 20), 1, 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_AMAP_LIVE_WRITE, i, 21), 1, 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_AVB_INFO_CHANGED, i, 22), 1, 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_AS_PATH_CHANGED, i, 23), 1, 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_COUNTERS_CHANGED, i, 24), counters(2), 0, MBX_TICK_MS},
+        {ev_word0(MBX_EV_TYPE_COUNTERS_CHANGED, i, 25), counters(3), 0, MBX_TICK_MS}};
+    EventRecords in_order;
+    for (const auto& words : waiting) {
+        in_order.push_back({freed + 2u + 6u * static_cast<unsigned>(in_order.size()), words});
+    }
+    expect_records("J10 all that waited for room posts in the order of the sources, the lower slot and the lower "
+                   "descriptor first", trace, in_order);
+#if MBX_N_IF > 1
+    const auto both = [&](const std::string& what, unsigned first, const std::array<std::uint32_t, 4>& zero,
+                          const std::array<std::uint32_t, 4>& one, auto change) {
+        restart_link_down();
+        expect_records("J10 a change on both interfaces in one clock posts interface 0 first: " + what,
+                       traced(100, [&](unsigned c) {
+                           if (c == 40) {
+                               change(0u);
+                               change(1u);
+                           }
+                       }), {{first, zero}, {first + 6u, one}});
+    };
+    std::uint32_t links = 0;
+    both("link", 42, {ev_word0(MBX_EV_TYPE_LINK, 0, 0), 1, 0, 0}, {ev_word0(MBX_EV_TYPE_LINK, 1, 1), 1, 0, 0},
+         [&](unsigned iface) { b_.set_link(links |= 1u << iface); });
+    both("grandmaster", 43, {ev_word0(MBX_EV_TYPE_GM, 0, 0), 0x0000A0A0u, 0, 3},
+         {ev_word0(MBX_EV_TYPE_GM, 1, 1), 0x0000A0A1u, 0, 4}, [&](unsigned iface) {
+             b_.set_gm(iface, 0xA0A0u + iface, static_cast<std::uint8_t>(3u + iface));
+             b_.raise_gm_change(iface);
+         });
+    both("counters", 43, {ev_word0(MBX_EV_TYPE_COUNTERS_CHANGED, 0, 0), counters(3), 0, 0},
+         {ev_word0(MBX_EV_TYPE_COUNTERS_CHANGED, 1, 1), counters(2), 0, 0},
+         [&](unsigned iface) { b_.raise_face_event(0, iface, MBX_CTRCHG_STREAM_INPUT_TYPE, 3u - iface); });
+    const std::pair<std::uint32_t, const char*> counted[] = {{MBX_EV_TYPE_AVB_INFO_CHANGED, "AVB_INFO"},
+                                                             {MBX_EV_TYPE_AS_PATH_CHANGED, "AS_PATH"},
+                                                             {MBX_EV_TYPE_AMAP_LIVE_WRITE, "audio map"}};
+    for (unsigned kind = 1; kind <= 3; ++kind) {
+        const auto& [type, name] = counted[kind - 1u];
+        both(name, 43, {ev_word0(type, 0, 0), 1, 0, 0}, {ev_word0(type, 1, 1), 1, 0, 0},
+             [&](unsigned iface) { b_.raise_face_event(kind, iface); });
+    }
+#endif
+}
+
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_event_wraps() {
+    const std::uint32_t i = MBX_N_IF - 1u;
+    constexpr std::uint32_t kReleased = MBX_EVT_WORDS / MBX_EV_WORDS / 2u;   // records: half a ring
+    // a bus write takes the same clocks each time, so a first one tells when the room comes
+    restart_link_down();
+    const unsigned freed = first_clock(traced(40, [](unsigned) {}, 0, MBX_REG_EVT_TAIL, 4),
+                                       [](const auto& t) { return t.evt_tail == 4; });
+    // The ring is full and one change waits. Each release of half a ring gets that one and seven more, back to back,
+    // and a last change that finds the ring full again and waits for the next release.
+    restart_link_down();
+    fill_event_ring_with_expiries();
+    b_.face_event(1, i);
+    std::uint32_t seq = MBX_EVT_WORDS / MBX_EV_WORDS;
+    std::uint32_t tail = 0;
+    bool right = true;
+    while (seq < 0x10000u + 2u * kReleased) {
+        tail = (tail + kReleased * MBX_EV_WORDS) & 0xFFFFu;
+        const auto trace = traced(freed + 6u * kReleased + 8u, [&](unsigned c) {
+            if (c > freed && c <= freed + 6u * kReleased && (c - freed) % 6u == 5u) {
+                b_.raise_face_event(1, i);
+            }
+        }, 0, MBX_REG_EVT_TAIL, tail);
+        EventRecords want;
+        for (std::uint32_t k = 0; k < kReleased; ++k, ++seq) {
+            want.push_back({freed + 2u + 6u * k, {ev_word0(MBX_EV_TYPE_AVB_INFO_CHANGED, i, seq & 0xFFFFu), 1, 0, 0}});
+        }
+        bool whole = false;
+        right = right && records_of(trace, whole) == want && whole;
+    }
+    ck_.that("J11 more than 2^16 records, always into a ring just full: SEQ and EVT_HEAD go on from 0 after their "
+             "wrap, and no record is written without room", right);
+    ck_.dec("J11 EVT_HEAD has counted their words modulo 2^16", rd(MBX_REG_EVT_HEAD) & 0xFFFFu,
+            (seq * MBX_EV_WORDS) & 0xFFFFu);
+}
+
+template <class Bench, class Check>
 void Suite<Bench, Check>::check_event_reset() {
     const std::uint32_t i = MBX_N_IF - 1u;
     const std::uint32_t type = MBX_EV_TYPE_AMAP_LIVE_WRITE;
@@ -504,6 +669,22 @@ void Suite<Bench, Check>::check_passed_deadlines() {
     ck_.that("J9 a deadline passed if it is less than 2^31 ms behind NOW_MS, modulo 2^32: nineteen deadlines", right);
 }
 
+//! Writes a record into the ring of `ch` from word `at` on. TX_HEAD stays.
+template <class Bench, class Check>
+void Suite<Bench, Check>::put_record(std::uint32_t ch, std::uint32_t at, const std::vector<std::uint8_t>& frame,
+                                     std::uint32_t seq) {
+    static const std::uint32_t base[MBX_N_CH] = MBX_CH_TX_BASE_TBL;
+    wr(base[ch] + 4u * at, tx_w0(frame.size(), 0, MBX_TX_KIND));
+    wr(base[ch] + 4u * (at + 1u), seq << MBX_TXREC_W1_SEQ_LSB);
+    for (std::uint32_t k = 0; 4u * k < frame.size(); ++k) {
+        std::uint32_t word = 0;
+        for (std::uint32_t j = 0; j < 4 && 4u * k + j < frame.size(); ++j) {
+            word |= static_cast<std::uint32_t>(frame[4u * k + j]) << (8u * j);
+        }
+        wr(base[ch] + 4u * (at + MBX_TX_HDR_WORDS + k), word);
+    }
+}
+
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_tx_record_clocks() {
     // TX_HEAD stands in clock h: one clock to see it, one for each channel and one for the last comparison, one to pick
@@ -532,21 +713,12 @@ void Suite<Bench, Check>::check_tx_record_clocks() {
     // two whole records stand in the ring; the second is committed while the first one is scanned, read and checked
     const std::uint32_t ch = MBX_CH_ACMP;
     const std::uint32_t record = MBX_TX_HDR_WORDS + static_cast<std::uint32_t>((frame.size() + 3u) / 4u);
-    static const std::uint32_t base[MBX_N_CH] = MBX_CH_TX_BASE_TBL;
     std::set<unsigned> met;
     bool both = true;
     for (unsigned apart = 0; apart <= 14; ++apart) {
         restart_link_down();
         for (std::uint32_t n = 0; n < 2; ++n) {
-            wr(base[ch] + 4u * n * record, tx_w0(frame.size(), 0, MBX_TX_KIND));
-            wr(base[ch] + 4u * (n * record + 1u), n << MBX_TXREC_W1_SEQ_LSB);
-            for (std::uint32_t k = 0; k < record - MBX_TX_HDR_WORDS; ++k) {
-                std::uint32_t word = 0;
-                for (std::uint32_t j = 0; j < 4 && 4u * k + j < frame.size(); ++j) {
-                    word |= static_cast<std::uint32_t>(frame[4u * k + j]) << (8u * j);
-                }
-                wr(base[ch] + 4u * (n * record + MBX_TX_HDR_WORDS + k), word);
-            }
+            put_record(ch, n * record, frame, n);
         }
         b_.trace.clear();
         b_.trace_on = true;
@@ -566,6 +738,48 @@ void Suite<Bench, Check>::check_tx_record_clocks() {
     // the first header word arrives eight clocks after TX_HEAD stands, and the check is in the clock after
     ck_.that("X4 the second commit came in the clocks of both header words",
              met.count(first_byte - 3u) != 0 && met.count(first_byte - 2u) != 0);
+}
+
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_tx_committed_words() {
+    static const std::uint32_t words[MBX_N_CH] = MBX_CH_TX_WORDS_TBL;
+    const std::vector<std::uint8_t> frame = mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(20, 0x5A));
+    const std::uint32_t record = MBX_TX_HDR_WORDS + static_cast<std::uint32_t>((frame.size() + 3u) / 4u);
+    bool refused = true;
+    for (std::uint32_t ch = 0; ch < MBX_N_CH; ++ch) {
+        for (std::uint32_t missing = 1; missing <= 2; ++missing) {
+            restart_link_down();
+            put_record(ch, 0, frame, 0);   // all its words are there, TX_HEAD does not cover them
+            wr(ch_reg(ch, MBX_CH_REG_TX_HEAD), record - missing);
+            b_.wait_tx(1, 400);
+            refused = refused && b_.tx_frames.empty() && rd(ch_reg(ch, MBX_CH_REG_TX_ERR)) == 1 &&
+                      rd(ch_reg(ch, MBX_CH_REG_TX_TAIL)) == record - missing;
+        }
+    }
+    ck_.that("X5 a record of one or two words more than were committed is refused once, and no byte leaves, on every "
+             "channel", refused);
+
+    constexpr std::uint32_t kRecord = 8;   // divides every ring
+    bool whole = true;
+    for (std::uint32_t ch = 0; ch < MBX_N_CH; ++ch) {
+        restart_link_down();
+        std::vector<std::vector<std::uint8_t>> frames;
+        for (std::uint32_t at = 0; at < words[ch]; at += kRecord) {
+            const auto n = static_cast<std::uint8_t>(frames.size());
+            frames.push_back(mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(9, n)));
+            put_record(ch, at, frames.back(), n);
+        }
+        wr(ch_reg(ch, MBX_CH_REG_TX_HEAD), words[ch]);
+        whole = whole && b_.wait_tx(frames.size()) && b_.tx_frames.size() == frames.size();
+        for (std::size_t n = 0; whole && n < frames.size(); ++n) {
+            whole = frames[n].size() == 4u * (kRecord - MBX_TX_HDR_WORDS) &&
+                    same_bytes(b_.tx_frames[n].bytes, frames[n]);
+        }
+        b_.idle(8);
+        whole = whole && rd(ch_reg(ch, MBX_CH_REG_TX_ERR)) == 0 && rd(ch_reg(ch, MBX_CH_REG_TX_TAIL)) == words[ch];
+    }
+    ck_.that("X5 a ring filled to its last word and committed at once: every frame leaves whole, in order, on every "
+             "channel", whole);
 }
 
 }  // namespace mbx_tb

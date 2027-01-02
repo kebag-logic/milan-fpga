@@ -17,7 +17,7 @@
 
 ## The sources
 
-When several sources have something to post, the first in this table goes first. Inside a row, the lowest interface or slot goes first.
+When several sources have something to post, the first in this table goes first. Inside a row, the lowest interface or slot goes first; of one interface's descriptors, the one whose pending bit is the lowest.
 
 | Source | Posted when | The record says |
 |---|---|---|
@@ -34,7 +34,7 @@ When several sources have something to post, the first in this table goes first.
 
 **A source has at most one record that waits.** The module keeps a flag or a count for each source, not a list. When its turn comes, the record is made from what is true at that moment. So nothing is lost by waiting, only put together:
 
-- The link goes down and up again before its record is posted: no record, because the level is again the one that the firmware knows.
+- The link goes down and up again before its record is chosen: no record, because the level is again the one that the firmware knows.
 - Five ticks pass while the ring is full: one record with the count 5. A count stops at 65,535.
 
 **A record is posted only into four free words.** So the ring cannot overflow. An `EVT_TAIL` out of range leaves no free word: nothing is posted until the firmware corrects it.
