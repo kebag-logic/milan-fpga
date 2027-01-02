@@ -561,6 +561,10 @@ The largest regular worker was then 1091 s, 34 s inside, the next 1033 s, and al
 Its `make -C tb/verilator/gptp_tsu`, run cold on four pinned CPUs without ccache, took 73 s, about 103 s at the hosted factor of 1.41.
 With it the largest regular worker stays at 1091 s, the next is 1038 s, and all 29 together have 2921 s to spare.
 
+#1431 divides `mbx` into three legs and adds the thirty-first worker for them.
+In one piece it took 1498 s in hosted run 53259172274, of the 1800 s that its `suite_timeout` arm gives.
+Now the largest regular worker is 1108 s, and all 30 together have 1064 s to spare.
+
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.
 It was measured cold, back to back, on one four-CPU set with independent jobs on the host's other CPUs:
@@ -759,20 +763,20 @@ preflight runs `scripts/suite_shards.py --selftest`, and so does every hosted
 worker's ownership step before its suites. That self-test refuses to start until the selector's
 `SUITE_SECONDS` (in `scripts/suite_durations.py`) names every default suite, so a change that adds a suite first
 records a provisional figure for it, by the new-suite steps in the selector's
-docstring. GitHub runs thirty isolated `--ci-pieces --shard INDEX/30`
-workers to reduce wall time. `--ci-pieces` expands nine long suites into
+docstring. GitHub runs thirty-one isolated `--ci-pieces --shard INDEX/31`
+workers to reduce wall time. `--ci-pieces` expands eleven long suites into
 driver-derived case partitions, so `milan_dp` runs as eight legs on separate
 workers, and the last worker runs media-clock leg A, `milan_dp_mclk__0`,
 alone. The workflow template's six-worker matrix is generator input only;
-`scripts/ci_gate_workflows.py` writes the thirty-worker workflow from it
+`scripts/ci_gate_workflows.py` writes the thirty-one-worker workflow from it
 ([CI workflow policy](CI_WORKFLOWS.md#exhaustive-validation)). GitHub then
 keeps `verilator-suites` as a small aggregate required check. That aggregate
 requires every divided suite's case union, compares the uploaded log names with
 the live default suite inventory, and fails on a missing, unexpected, or
 multiply-owned suite before trusting the combined tally.
-`scripts/run_all_suites.sh --ci-pieces --shard 0/30 --list` shows a worker's
+`scripts/run_all_suites.sh --ci-pieces --shard 0/31 --list` shows a worker's
 deterministic selection without building it; sharding is a scheduling detail,
-not permission to validate only one thirtieth locally.
+not permission to validate only one worker's share locally.
 
 **Case start order in a piece.** `scripts/ci_make_cases.py` runs a piece's
 cases on two workers. It starts them longest first by its `CASE_SECONDS`

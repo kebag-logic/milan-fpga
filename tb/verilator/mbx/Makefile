@@ -233,9 +233,11 @@ DMA_VFLAGS = $(subst -GBENCH_P=1,,$(subst --top-module $(TOP),--top-module KL_mb
 # The bench reads the decode's own signals, so they stay visible.
 DECODE_VFLAGS = $(subst -GBENCH_P=1,,$(subst --top-module $(TOP),--top-module KL_mbx,$(VFLAGS))) --public-flat-rw
 DECODE_JOBS ?= 2
+# INDEX/TOTAL: every TOTAL-th of its runs, for a CI worker (ci_run.py)
+DECODE_PART ?= 0/1
 
 run-decode:
-	python3 -B decode_check.py --out obj_decode --selftest --jobs $(DECODE_JOBS)
+	python3 -B decode_check.py --out obj_decode --selftest --jobs $(DECODE_JOBS) --part $(DECODE_PART)
 
 print-decode-vflags:
 	@printf '%s\n' $(VERILATOR) $(DECODE_VFLAGS)

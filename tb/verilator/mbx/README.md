@@ -135,6 +135,7 @@ the design is [MAILBOX_SPLIT.md](../../../docs/design/MAILBOX_SPLIT.md).
 - **[Planted defects](#planted-defects)** -- Every defect of the table in a scratch copy, each caught by the check it names, after the unmodified builds as positive controls; seventeen run in the default make, without the controls.
 - **[The decode on its own](#the-decode-on-its-own)** -- Every word of the window against the contract, and accesses at successive clocks, with no adapter in between.
 - **[Run](#run)** -- The make targets.
+- **[The legs in CI](#the-legs-in-ci)** -- How three workers run the bench once between them.
 
 ## The top and the bench
 
@@ -715,3 +716,19 @@ make -C tb/verilator/mbx census
 
 The pinned Verilator is the repository's (5.050); `VERILATOR=` selects
 another.
+
+## The legs in CI
+
+`make` runs the whole bench. CI runs it in three legs, each on a worker of its
+own. [`ci_run.py`](ci_run.py) deals the cases, and the CI page
+[Mailbox CI ownership](../../../docs/testing/MAILBOX_CI.md) says which leg has
+which. To see the cases, or to run those of one leg:
+
+```sh
+python3 -B tb/verilator/mbx/ci_run.py --list
+python3 -B tb/verilator/mbx/ci_run.py --shard 1/3
+make -C tb/verilator/mbx run-decode DECODE_PART=1/3
+```
+
+The last line runs every third build of the decode check, from the second on.
+Without `DECODE_PART` the target runs them all.

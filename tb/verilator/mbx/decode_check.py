@@ -806,12 +806,22 @@ def complete(built: Iterable[str]) -> None:
                          f"or not {PLANTS} planted defects, or a check without one")
 
 
+def part(text: str) -> tuple[int, int]:
+    """INDEX/TOTAL as two numbers: INDEX below TOTAL, and TOTAL no more than the contracts."""
+    index, total = map(int, text.split("/"))
+    if not 0 <= index < total <= len(CONTRACTS):
+        raise ValueError(text)
+    return index, total
+
+
 def main() -> int:
-    """Every contract, then every planted defect if asked."""
+    """Every contract, then every planted defect if asked; or one part of these runs."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
     parser.add_argument("--out", type=Path, required=True, help="the build directory")
     parser.add_argument("--selftest", action="store_true", help="also plant the defects")
     parser.add_argument("--jobs", type=int, default=2, help="builds at once")
+    parser.add_argument("--part", type=part, default=(0, 1), metavar="INDEX/TOTAL",
+                        help="every TOTAL-th run from INDEX on; part 0 also tries the short records")
     args = parser.parse_args()
     command = subprocess.run(["make", "-s", "--no-print-directory", "-C", str(HERE), "print-decode-vflags"],
                              capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
@@ -831,12 +841,14 @@ def main() -> int:
         runs += [(f"list-defect-{n}", f"planted in the generator, {contract}: {name}",
                   emitted(built[contract].contract, change), ("S",), [])
                  for n, (name, contract, change) in enumerate(LIST_DEFECTS)]
+    index, total = args.part
+    runs = runs[index::total]
     out = args.out.resolve()
     first = build_and_run(runs[0][2], out / runs[0][0], command)
     runtime = out / runs[0][0] / "obj"
     with ThreadPoolExecutor(args.jobs) as pool:
         results = [first, *pool.map(lambda r: build_and_run(r[2], out / r[0], command, runtime), runs[1:])]
-    failures = 0 if not args.selftest or short_records_refused() else 1
+    failures = 0 if not args.selftest or index or short_records_refused() else 1
     for (_folder, what, run, checks, faults), (code, output) in zip(runs, results):
         got, failed = judged(code, output, cases(run.held, len(run.terms)))
         good = code >= 0 and (got, failed) == (faults, checks)     # a build that fails proves nothing

@@ -2,7 +2,7 @@
 r"""Balance the physical serial inventory and the case-partitioned CI inventory.
 
 The serial sweep still discovers every Makefile and excludes only the scheduled
-physical gPTP suite. CI expands nine registered parents into driver-owned case
+physical gPTP suite. CI expands eleven registered parents into driver-owned case
 partitions. Only leg counts and measured duration estimates are registered here;
 the case names come from each driver, and executed receipts prove their union.
 
@@ -26,7 +26,7 @@ Never hide a new suite by omitting it from selection. A changed count or
 timeout is read from the generated workflow, and omission, ownership, overflow
 and deterministic selection controls must still pass.
 
-    python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/30
+    python3 scripts/suite_shards.py --suite-root tb/verilator --ci-pieces --shard 0/31
     python3 scripts/suite_shards.py --measure run-1/*.log run-2/*.log
     python3 scripts/suite_shards.py --selftest
 """
@@ -85,9 +85,10 @@ SUITE_SECONDS = SERIAL_DURATIONS.copy()
 #: Seconds of each worker's job outside its suite windows in the same dev run: checkout, the Verilator cache, tsn-gen
 #: on worker 1, Yosys and sv2v on worker 3, the ownership step and the sweep's preflight self-tests, then the tally.
 #: #781 and #799 add three regular 45-minute workers, #998 seven, #979 one, and the stream_query, map_records
-#: and mmcm_servo_autorepair benches one each (CI_BUDGET_SECONDS, TESTING.md); all 30 carry 122 s.
+#: and mmcm_servo_autorepair benches and the mbx bench's legs (#1431) one each (CI_BUDGET_SECONDS, TESTING.md);
+#: all 31 carry 122 s.
 #: Worker 3 has 90 s more for scripts/proof_selftest.py (#1384), which took 55 s on four cores with the pinned tools.
-WORKER_OVERHEAD_SECONDS = (122,) * 3 + (122 + 90,) + (122,) * 26
+WORKER_OVERHEAD_SECONDS = (122,) * 3 + (122 + 90,) + (122,) * 27
 
 # Physical inventory stays available to the serial gate and log ownership.
 SERIAL_SUITE_SECONDS = SUITE_SECONDS.copy()
