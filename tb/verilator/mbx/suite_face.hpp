@@ -630,6 +630,7 @@ void Suite<Bench, Check>::check_face_counter_events() {
     ck_.that("F9 and no more", take_event().empty());
     b_.ms(MBX_CTRCHG_HOLDOFF_MS);
     b_.face_event(0, i, 0x0042u, 0);
+    b_.idle(8);   // the first ALL record is made before the bit is set again
     b_.face_event(0, i, MBX_CTRCHG_STREAM_INPUT_TYPE, MBX_CTRCHG_STREAM_INPUT_COUNT);
     b_.face_event(0, i, MBX_CTRCHG_AVB_INTERFACE_TYPE, 0);
     b_.face_event(0, i, MBX_CTRCHG_CLOCK_DOMAIN_TYPE, 0);

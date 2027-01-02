@@ -60,6 +60,11 @@ int main(int argc, char** argv) {
     if (check.checks() > tx_before) {
         std::printf("[CASE] TxTiming\n");
     }
+    const auto event_before = check.checks();
+    suite.run_event_timing();
+    if (check.checks() > event_before) {
+        std::printf("[CASE] EventTiming\n");
+    }
     const auto face_before = check.checks();
     suite.run_face_timing();
     if (check.checks() > face_before) {
