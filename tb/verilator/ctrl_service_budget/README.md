@@ -1680,7 +1680,7 @@ Then [`selftest_mutants.py`](selftest_mutants.py) replaces each rule in turn, an
 | save: the held load a burst once, then nothing | every receive channel is held at its contract refill rate with its bursts through a save's stated worst case |
 | save: the starved save without its grandmaster flood | save-starved adds a grandmaster change as every pass starts from its change, save-held does not |
 | save: four tick phases a flash phase | each flash phase of a save is staged at eight phases spread evenly across its heavy step's period |
-| save: the program phase spread across one tick, not its step's two | each flash phase of a save is staged at eight phases spread evenly across its heavy step's period |
+| save: the program phase spread across one tick, not its step's pass | each flash phase of a save is staged at eight phases spread evenly across its heavy step's period |
 | save: the blank check staged after the first page program | each flash phase of a save is staged at eight phases spread evenly across its heavy step's period |
 | save: the verify staged while the pages are programmed | each flash phase of a save is staged at eight phases spread evenly across its heavy step's period |
 | save: the held AECP channel bursts with its change, the SET_NAME's token not yet back | the held AECP channel's first burst comes one refill period after the change |

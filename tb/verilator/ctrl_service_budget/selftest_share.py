@@ -475,8 +475,8 @@ def second_time_checks(sys_hz: int, cpu_hz: int) -> list[Check]:
         """The second change's grade, marked at second_ms, the two saves erasing at 1,200 and 2,000 ms."""
         ops, runs, _ = synthetic_save(ms, [1300, 1500, 1700], [1210, 1220, 1230, 1240, 1250, 1260,
                                                                1800, 1810, 1820, 1830, 1840, 1850], erase=1200)
-        ops2, runs2, _ = synthetic_save(ms, [2100, 2300, 2500], [2010, 2020, 2030, 2040, 2050, 2060,
-                                                                 2600, 2610, 2620, 2630, 2640, 2650], erase=2000)
+        ops2, runs2, _ = synthetic_save(ms, [2100, 2300, 2450], [2010, 2020, 2030, 2040, 2050, 2060,
+                                                                 2480, 2490, 2500, 2510, 2520, 2530], erase=2000)
         moved = 0x10000
         lines = ['MARK 0 save.change', f'MARK {second_ms * ms} save.second',
                  *(f'FLASHOP {c} {op} {a:06x} {n}' for c, op, a, n in ops),
@@ -497,7 +497,7 @@ def second_time_checks(sys_hz: int, cpu_hz: int) -> list[Check]:
     got = ((marked['ms'], marked['bound_ms'], marked['within'], marked['flight']), refused(900), refused(1300))
     return [("a change marked while a save is in flight is timed from its mark to durable in the next save, against "
              "the bound with that save in flight, and refused when marked inside the first change's first-dirty "
-             "window or after the save in flight erased its slot", got == ((1550.7, 1_570, True, 2), True, True),
+             "window or after the save in flight erased its slot", got == ((1430.7, 1_450, True, 2), True, True),
              str(got))]
 
 
