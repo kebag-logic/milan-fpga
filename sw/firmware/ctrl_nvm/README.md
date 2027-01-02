@@ -298,8 +298,9 @@ both arms, with and without the drafts, the longest step is 96,579 cycles,
 0.97 ms, a page program's issue: within the 1.0 ms of `NVM_STEP_US`. With
 #920's step a pass it is 78,825 cycles at 1x1/1if and 78,737 at 8x8/1if, over
 every group at each. Since #1418 the poll that finds a page ended and the next
-page's issue are one step, now the longest: 79,257 cycles at 1x1/1if and
-80,003 at 8x8/1if, 0.80 ms.
+page's issue are one step, now the longest: over the 18 named groups that save
+79,257 cycles at 1x1/1if and 80,003 at 8x8/1if, 0.80 ms, and 79,301 at 1x1/1if
+over the windows of a save's program phase.
 
 A SET_NAME's save at 1x1/1if takes 1,074.7 ms from the change to durable on a
 flash with no busy time, 1,311.0 ms at 8x8/1if: the 1,000 ms first-dirty window,
