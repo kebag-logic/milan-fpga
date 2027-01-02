@@ -98,6 +98,7 @@ from typing import Any, NamedTuple
 # the firmware host test use, so the three cannot read the overlay apart.
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import ctrl_crossing
+from reset_line import add_reset_line_check
 from nvm_shape import binding_base, firmware_constants, layout_version
 from nvm_klj3 import split_constants
 from nvm_contract import Donor as NvmDonor, Shape as NvmShape
@@ -339,7 +340,11 @@ class _CRG(LiteXModule):
         # PTP_INCR, the /48000 media-tick Bresenhams, CBS slopes, QTICK)
         # kept assuming the request: a silent 1 %-class detune of timestamps
         # and pacing. margin=0 = exact division or a loud elaboration error.
-        pll.create_clkout(self.cd_sys, sys_clk_freq, margin=0)
+        # reset_buf: the system reset goes to every register of this clock. Over ordinary wiring that net alone was the
+        # slowest path of every image (#1435), so a global buffer behind its last flip-flop puts it on a global line.
+        # It adds no flip-flop: the reset begins and ends in the same cycle, and its path is still timed.
+        pll.create_clkout(self.cd_sys, sys_clk_freq, margin=0, reset_buf="bufg")
+        add_reset_line_check(platform, self.cd_sys)
         self.eth_bounded_clocks = [pll.clkouts[pll.nclkouts - 1].clk]
         self.eth_async_clocks = []
         platform.add_false_path_constraints(self.cd_sys.clk, pll.clkin)
@@ -5478,14 +5483,6 @@ def add_vivado_switches(ap: argparse.ArgumentParser) -> None:
                     help="aggressive Vivado place/route/phys-opt directives to squeeze out "
                          "the last ns of setup slack (slower P&R; use when WNS is marginally "
                          "negative, e.g. the 100 MHz --full CBS path)")
-    ap.add_argument("--floorplan", action="store_true",
-                    help="attempt to attack the 100 MHz critical path (sys_rst, fanout ~3900, "
-                         "8.9 ns route, 0 logic levels) for a higher sys clock. NOTE: reset "
-                         "replication does NOT work here  -  Vivado protects the reset control set "
-                         "(DONT_TOUCH on the synchronizer clock), so the RTL max_fanout attr this "
-                         "sets AND the forced phys_opt both leave sys_rst at fo~3969. The real fix "
-                         "is a multicycle/false-path on the reset, not this flag; the clock itself "
-                         "is set via --sys-clk-freq.")
 
 
 def argument_parser() -> argparse.ArgumentParser:
@@ -5705,28 +5702,6 @@ def main() -> None:
                    rgmii_tx_delay=args.rgmii_tx_delay,
                    rgmii_rx_delay=args.rgmii_rx_delay,
                    uart_baudrate=args.uart_baudrate)
-    if args.floorplan:
-        # The 100 MHz critical path is the sys reset (fanout ~3900, 8.9 ns of PURE route,
-        # 0 logic levels), which also caps the clock. The obvious fix is to REPLICATE the
-        # reset into compact local copies  -  but on this design that PROVED IMPOSSIBLE: all
-        # three replication methods FAILED to fracture `sys_rst` (each left it at fo~3969,
-        # 8.9 ns route, the +0.043 ns path):
-        #   1. post-synth XDC set_property MAX_FANOUT,
-        #   2. the RTL (* max_fanout = 100 *) attribute set below (applied at synthesis), and
-        #   3. phys_opt_design -force_replication_on_nets (the -force variant, below).
-        # Root cause: Vivado protects the reset CONTROL SET because the reset synchronizer's
-        # clock carries a DONT_TOUCH  -  no lever (XDC / RTL attr / forced phys_opt) will touch
-        # it. THE WORKING FIX (this flag): declare the reset a MULTICYCLE path. `sys_rst` is
-        # async-assert / sync-deassert (AsyncResetSynchronizer) and HELD for many cycles at
-        # boot / soc_ctrl reset, so its synchronous-deassertion arc need NOT close in one cycle
-        #  -  a 1-cycle skew in reset RELEASE is harmless (all flops are still held reset for the
-        # surrounding cycles, and the deassertion is already synchronised at the source). Giving
-        # the arc 2 cycles (-setup 2 / -hold 1) lets the ~8.9 ns fanout-3969 route arrive within
-        # 20 ns, so the reset stops being a timing constraint DETERMINISTICALLY (not placer
-        # luck)  -  the same pattern LiteX already uses for the CBS slope path above. (The sys
-        # clock is raised separately via --sys-clk-freq.)
-        soc.platform.add_platform_command("set_multicycle_path 2 -setup -through [get_nets sys_rst]")
-        soc.platform.add_platform_command("set_multicycle_path 1 -hold  -through [get_nets sys_rst]")
     builder = Builder(soc, **builder_argdict(args))
     # The split placement builds no BIOS, so the shipping firmware has nothing to link into.
     if args.software_profile == "baremetal" and not args.ctrl_mailbox:

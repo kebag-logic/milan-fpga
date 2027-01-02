@@ -89,7 +89,7 @@ HAND_KEPT_OPTS = (
     "--board ax7101 --cpu vexiiriscv --cpu-count 1 --xlen 32 "
     "--software-profile baremetal --full --milan-clk-freq 50e6 "
     "--with-spiflash --flashboot baremetal --gtx-tx-invert --timing-opt "
-    "--floorplan --eth-port e1 --no-i2s-playback --no-render-lpf "
+    "--eth-port e1 --no-i2s-playback --no-render-lpf "
     "--audio-interface tdm8 --audio-interface-master --talker-wire-chans 8 "
     "--loopback-lane --fabric-gptp --l2-bytes 0")
 DEPLOY_PLANTS = [

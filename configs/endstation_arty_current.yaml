@@ -109,7 +109,6 @@ board:
     l2_bytes: 0                      # #259 bare-metal cacheless product
     phy: mii-100                     # DP83848 MII (arty) | gmii-1g (ax7101)
     gtx_tx_invert: false             # GMII-only knob (ax7101)
-    floorplan: false
     flashboot: baremetal             # #259: the {bitstream, aem} manifest (N25Q128 QSPI)
     uart_baudrate: 115200
     num_queues: 5                    # 802.1Q shaper queues =

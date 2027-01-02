@@ -1121,6 +1121,7 @@ CARRIER_STEP_LISTS = {
              'sudo apt-get install -y --no-install-recommends tcl',
              '}',
              'python3 sw/litex/iob_pack_selftest.py',
+             'python3 sw/litex/reset_line_selftest.py',
          )},
         {"name": "RTL source-list drift gate",
          "run": (
