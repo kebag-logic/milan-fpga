@@ -50,8 +50,9 @@ constexpr long long kPageAccessUs = 42;
 //! The longest one call of the port runs, in model time, whatever the master
 //! does (README, "The service bound").
 constexpr long long kCallBoundUs = kLsCallUs + 3 + kPageAccessUs + kPageLinkUs;
-//! A poll: a drain and two waits for each of its four bytes, each wait at most
-//! 4,096 status reads at 40 ns, and a page's accesses and link time over its own.
+//! An upper bound of a poll: a drain of 4,096 reads at two accesses each, two
+//! waits of 4,096 for each of its four bytes, 40 ns an access, and the bytes' own
+//! 3 us are 1,643 us.
 constexpr long long kPollBoundUs = 9 * 164 + kPageAccessUs + kPageLinkUs;
 //! The longest one service call may hold the loop: a poll that finds a page
 //! ended and the next page's program (#1418).

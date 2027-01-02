@@ -381,25 +381,25 @@ def phase_checks() -> list[Check]:
         except grade.Refusal:
             return False
         return True
-    # a step a pass (#920): pages 2 ms apart, read-backs 1 ms apart; a flooded save's pages 60 ms apart
+    # a step a pass (#920): pages 2 ms apart, read-backs 1 ms apart; a flooded save's pages 30 ms apart (#1418)
     verify = [10, 11, 12, 13, 14, 15]
     first = synthetic_save(ms, [3, 5, 7], verify, erase=1)
     another = synthetic_save(ms, [3, 5, 7, 11], verify, erase=1)
     later = synthetic_save(ms, [3, 5, 7], verify, erase=1)
     later = (later[0] + [(20 * ms, grade.FLASH_ERASE, SLOT + 0x10000, 0),
                          (22 * ms, grade.FLASH_PROGRAM, SLOT + 0x10000, 256)], later[1], later[2])
-    flooded = synthetic_save(ms, [3, 63, 123], [150, 180, 210, 240, 270, 300], erase=1)
+    flooded = synthetic_save(ms, [3, 33, 63], [90, 120, 150, 180, 210, 240], erase=1)
     cases = [('blank', 2, first, True), ('blank', 0.5, first, False), ('blank', 4, first, False),
              ('program', 4, first, True), ('program', 6.5, first, True), ('program', 2, first, False),
              ('program', 10.5, first, False), ('verify', 10.5, first, True), ('verify', 6, first, False),
              ('verify', 10.5, another, False), ('verify', 10.5, later, True), ('verify', 14.5, first, True),
-             ('verify', 15.8, first, False), ('program', 60, flooded, True), ('program', 124, flooded, True),
-             ('program', 126, flooded, False)]
+             ('verify', 15.8, first, False), ('program', 30, flooded, True), ('program', 64, flooded, True),
+             ('program', 66, flooded, False)]
     got = [opens(*case[:3]) for case in cases]
     want = [case[3] for case in cases]
     return [("a save's window is refused unless it opens inside its flash phase of the first save: the blank check "
              "between the erase and the first page, the program phase within 2 ms of a page or before a later one, "
-             "as a flooded save's pages 60 ms apart, the verify 2 ms or more after its last page with no later page "
+             "as a flooded save's pages 30 ms apart, the verify 2 ms or more after its last page with no later page "
              "and before its read-backs have read back every programmed byte", got == want, str(got))]
 
 

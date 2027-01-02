@@ -311,7 +311,9 @@ to the append-only design.
 A binding record's save waits 100 ms instead (#1009). With the part's erase of
 120 ms and page program of 0.5 ms modelled, the CPU budget harness has a bind,
 an unbind, a stop or a start on an idle store durable at most 302.6 ms after its
-response at 1x1/1if and 558.0 ms at 8x8/1if, within #1009's 800 ms; one that
+response at 1x1/1if and 558.0 ms at 8x8/1if, within #1009's 800 ms (#1418's
+base, `783f5e858f`, takes 571.2 ms at 8x8/1if, and 1,324.5 ms for the SET_NAME
+above; the 550.5 and 1,298.8 ms this page gave were older than that base); one that
 arrives during another save waits for the rest of that save and one more, at
 most 392.9 ms and 907.8 ms, just after that save's capture, against the stated
 450 ms and 950 ms (`bind_save.py` in the harness).
@@ -338,11 +340,11 @@ the first idle step after the save in flight with no window, so it waits first
 for the rest of that save, at worst all its steps but two (#920); a binding
 record's change marked so opens the next 100 ms window, and its save starts at
 the later of that step and that window's end (#1009). A SET_NAME of
-the entity, which marks both its names, is 329 steps at 8x8 (KLJ3's 13,584 B
-container, one interface or two): 10,880 ms alone and 19,690 ms beside
+the entity, which marks both its names, is 343 steps at 8x8 (KLJ3's 14,240 B
+container, one interface or two): 11,300 ms alone and 20,530 ms beside
 another's save in flight, 3,680 and 5,290 ms at 1x1, with no flash busy time;
-a burst marking every name, 14,030 ms at 8x8 and 4,790 ms at 1x1. A part's busy
-time adds at most its erase time and its page programs': 3,270 ms a save at
+a burst marking every name, 14,690 ms at 8x8 and 4,790 ms at 1x1. A part's busy
+time adds at most its erase time and its page programs': 3,280 ms a save at
 8x8 and 3,070 ms at 1x1 on the part of
 [section 9.4 of the fast-connect design](../../../docs/design/SAVED_STATE_FASTCONNECT.md#94-the-deadlines).
 The budget harness holds a change to it with every receive channel at its
@@ -436,10 +438,19 @@ access to the command master costs 40 ns, and CPU work costs none of it.
     when chip select rises: at most 168 us.
 
   A step makes one call, or two when its poll finds a page ended and it issues
-  the next one (#1418). The poll has nine waits, a drain and two for each of its
-  four bytes, each of at most 4,096 reads, 164 us; with 210 us for its own bytes
-  that is 1,686 us. Every run, stalled or not, holds every service call under the
-  sum, `STEP_BOUND_US` = 3,899 us.
+  the next one (#1418). The poll has nine waits of at most 4,096 reads: a drain,
+  whose reads take two accesses, 328 us, and two for each of its four bytes, 164
+  us each. That is 1,640 us, and about 3 us for the four bytes; the suite allows
+  the poll 1,686 us. Every run, stalled or not, holds every service call under
+  the sum, `STEP_BOUND_US` = 3,899 us. On the CPU a status read costs more than
+  40 ns, so there the port's deadline ends a slow poll first, and the plain bound
+  of a step is two calls, 4,426 us.
+
+  This bound rose with #1418: a step was one call, 2,213 us. A pass takes a step
+  while `NVM_STEP_US`, 1.0 ms, of its 2.0 ms share is left, so on a flash
+  controller that answers slowly, and only there, a pass can last 4.9 ms, where
+  it was 3.2 ms; with both calls at their deadline, 5.4 ms. Both are within the
+  service budget of 20 ms (NFR-SCOUT-03), and the sum over one page is unchanged.
 
   Measured at 1x1 and 8x8 (`port_stall`, `port_deadline`):
 
@@ -508,7 +519,7 @@ access to the command master costs 40 ns, and CPU work costs none of it.
 RV32I object sizes, compiled with the pinned SDK at `-Os`.
 Each shape uses its own system clock and ILP32 ABI.
 Both builds disable compiler stack-protector instrumentation.
-The largest static frame is 128 bytes per shape.
+The largest static frame is 304 bytes per shape.
 That figure does not bound the complete runtime stack.
 See [the harness](../gtest/README.md#rv32-object-builds) for validation limits.
 The stage is the container plus one record header; the payload buffer is the
@@ -519,11 +530,11 @@ only while the slot is judged.
 
 | Shape | Clock (Hz) | Records | Container | Stage | Payload | Chunk | Store state | Clock counters | bss | text |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `endstation_arty_current` | 83,333,000 | 42 | 2,600 | 2,610 | 66 | 256 | 536 | 20 | 3,494 | 13,116 |
-| `endstation_ax7101_1x1_tdm8` | 100,000,000 | 54 | 3,444 | 3,454 | 136 | 256 | 536 | 20 | 4,406 | 13,128 |
-| `endstation_arty_4x4` | 83,333,000 | 88 | 4,984 | 4,994 | 66 | 256 | 536 | 20 | 5,878 | 13,128 |
-| `endstation_arty_8ch` | 83,333,000 | 120 | 7,608 | 7,618 | 66 | 256 | 536 | 20 | 8,502 | 13,128 |
-| `endstation_ax7101_8x8` | 100,000,000 | 164 | 13,584 | 13,594 | 576 | 256 | 536 | 20 | 14,986 | 13,128 |
+| `endstation_arty_current` | 83,333,000 | 42 | 2,600 | 2,610 | 66 | 256 | 560 | 24 | 3,518 | 13,660 |
+| `endstation_ax7101_1x1_tdm8` | 100,000,000 | 54 | 3,444 | 3,454 | 136 | 256 | 560 | 24 | 4,430 | 13,556 |
+| `endstation_arty_4x4` | 83,333,000 | 88 | 4,984 | 4,994 | 66 | 256 | 560 | 24 | 5,902 | 13,672 |
+| `endstation_arty_8ch` | 83,333,000 | 120 | 7,608 | 7,618 | 66 | 256 | 560 | 24 | 8,526 | 13,664 |
+| `endstation_ax7101_8x8` | 100,000,000 | 172 | 14,240 | 14,250 | 576 | 256 | 560 | 24 | 15,666 | 13,556 |
 
 In KLJ3 a record's header is ten bytes, two more than KLJ2's, and the store
 state holds two open-bit arrays of 36 words with their counts: 248 bytes more

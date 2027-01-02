@@ -3315,7 +3315,7 @@ On this branch alone the target platform's 8x8 image with two interfaces held 13
 
 A binding made while another save runs is durable within 950 ms at 8x8/1if and 450 ms at 1x1/1if in the harness ([#1009](https://github.com/kebag-logic/milan-fpga/issues/1009)).
 The store asked the flash once a pass whether a page had ended, and issued the next page in the pass after the one that heard it had.
-So every page cost a pass more than its poll, and the save's time moved with where the polls fell against the page's 0.5 ms.
+So every page cost a pass more than its poll.
 
 **The change.**
 The step whose poll finds a page ended issues the next page (`nvm_page_done`, `nvm_store.c`).
@@ -3331,18 +3331,19 @@ The step from the last page to the verify and the one from the erase to the blan
 | The longest pass that carries it | 95,683 | 105,550 |
 
 Both are within the 1.0 ms of `NVM_STEP_US`, which stays, and the pass within its 2.0 ms share.
-On a flash master that answers slowly a step can hold two calls of the port, so its bound is the poll's and one call's ([the service bound](../../sw/firmware/ctrl_nvm/README.md#the-service-bound)).
+On a flash master that answers slowly a step can hold two calls of the port, so its bound rose from one call's 2,213 us to the poll's and one call's, 3,899 us: a pass then lasts at most 4.9 ms, where it was 3.2 ms, within the service budget of 20 ms ([the service bound](../../sw/firmware/ctrl_nvm/README.md#the-service-bound)).
 
 **A save's steps.**
 With no flash busy time the program phase takes one step a page and one more, where it took two a page.
-Under input that leaves no pass empty the worst cases above become these, 89 steps for a SET_NAME of the entity at 1x1/1if and 329 at 8x8 (`save_window.steps`, `bound_ms`):
+Under input that leaves no pass empty the worst cases above become these, 89 steps for a SET_NAME of the entity at 1x1/1if and 343 at 8x8 (`save_window.steps`, `bound_ms`).
+The 8x8 container is 14,240 bytes, 56 pages, with one interface or two, since [#584](https://github.com/kebag-logic/milan-fpga/issues/584); #920's figures above are at the 13,584 bytes before it, and at 14,240 its count would be 398 steps, not 382:
 
 | Worst case, ms, on a flash with no busy time | 1x1/1if | 8x8 |
 |---|---:|---:|
-| A SET_NAME of the entity, no save in flight | 3,680 | 10,880 |
-| The same marked just after another's save in flight took its record | 5,290 | 19,690 |
-| A burst marking every name, no save in flight (39 and 107 records) | 4,790 | 14,030 |
-| On the product part at its datasheet maximum, the first two (tSE 3 s, tPP 5 ms; 14 and 54 pages) | 6,750; 11,430 | 14,150; 26,230 |
+| A SET_NAME of the entity, no save in flight | 3,680 | 11,300 |
+| The same marked just after another's save in flight took its record | 5,290 | 20,530 |
+| A burst marking every name, no save in flight (39 and 115 records) | 4,790 | 14,690 |
+| On the product part at its datasheet maximum, the first two (tSE 3 s, tPP 5 ms; 14 and 56 pages) | 6,750; 11,430 | 14,580; 27,090 |
 
 **Measured** on the budget harness, ms, each against its bound.
 The binds run with the part's erase of 120 ms and page of 0.5 ms modelled, the SET_NAMEs on a flash with no busy time:
@@ -3357,10 +3358,12 @@ The binds run with the part's erase of 120 ms and page of 0.5 ms modelled, the S
 | `save-starved` | 3,658.4 of 3,680 (89) | 11,277.0 of 11,300 (343) |
 | `save-second` | 5,250.4 of 5,290 (89) | 20,489.7 of 20,530 (343) |
 
-The harness's image at 8x8/1if has a container of 14,240 bytes, 56 pages, so its worst cases are above the table's 54 pages.
+At 8x8/1if the base of this change, `783f5e858f`, takes 571.2 ms for `save-bind` and 1,324.5 ms for `save`, so the change alone is 13.2 and 13.5 ms.
+The 550.5 and 1,298.8 ms the store's README gave before were older than that base.
 
 **The page question against the pass.**
 With the page modelled at 450, 500 and 550 us, `save-bind-in-capture` at 8x8/1if is durable after 895.3, 907.8 and 926.8 ms.
+Where a poll falls against the page's end still decides whether that page takes one more: at 550 us every page does, and 926.8 ms holds the limit by 23 ms however the pass falls.
 Calculated from its recording, with the erase and the pages kept as they are, a firmware share of the pass 10 % longer gives 940 ms, the flash link's 312 ms of read-backs unchanged.
 A whole pass 10 % longer, the link's time included, gives 971 ms, over the 950 ms: that is the rest of the save, its read-backs first, not the page question.
 
@@ -3499,7 +3502,7 @@ The firmware does not know its link's rate, 1 Gb/s on a shipping AX7101 image an
 - The TSN stack's and lwSRP's changes reach this branch only through those repositories' reviews, then a pin move: the TSN stack's at `715589c` is merged here (PR #892), its hot-list runtime entry removed from both lists; lwSRP's with `ctrl_arms.LWSRP_REV`.
 - The three rows no CPU lever moves are unchanged: the 60 ms egress hold, `ACMP_OWED_MAX`, and the command behind the owed input. They stay with [tsn-c-stack #26](https://github.com/kebag-logic/tsn-c-stack/issues/26).
 - The block-RAM ledger, 124 against 121.5 ([the area plan](MARK_II_AREA_PLAN.md)), is commissioned separately.
-- **A save's progress** is bounded whatever the input: a step not run for more than two centiseconds is the next pass's alone, so a save advances at least one step every three ticks. A SET_NAME of the entity is durable at most 10,880 ms after it at 8x8/2if (329 steps of KLJ3's container) and 3,680 ms at 1x1 with no save in flight, and 19,690 ms and 5,290 ms when marked just after another's save in flight took its first record, on a flash with no busy time (`save_window.bound_ms`, the harness README; 12,110 and 22,150 ms at 8x8/2if under KLJ2); on the product's flash part at its datasheet maximum, 14,150 and 26,230 ms at 8x8 and 6,750 and 11,430 ms at 1x1, at KLJ3's 54 and 14 pages ([#1418](#the-next-page-in-the-step-that-finds-the-last-one-ended-1418); 15,370 and 28,670 ms at 8x8/2if by the 2026-11-04 record, at KLJ2's 52 pages, [above](#aged-windows-a-change-while-a-save-is-in-flight-and-the-retry)). Since #920 a save in flight also takes a step in every pass that takes nothing, so wherever the input leaves passes empty it is far faster than its worst case, and a change marked during a capture joins it. The contract's buckets bound the records' rate, and with every receive channel at its refill rate with its bursts the step is never held off to the limit (`save-held`, durable as fast as alone); the event sources are coalesced but not rated, and a grandmaster change as every pass starts holds every step to it (`save-starved`, `save-second`). Such input before a window can open it at the age limit, and it then takes one aged step among its records; a window opened from idle takes none, since its longest drain, 17.559 ms by the 2026-11-05 record (`65a56d02`, [above](#the-retrys-age-limit-the-transmit-the-ticks-cap-and-every-pass-class)), is shorter than the two ticks before its third centisecond. #823's 0.5 s is the append-only design's writer's, through this same step; this image does not meet it.
+- **A save's progress** is bounded whatever the input: a step not run for more than two centiseconds is the next pass's alone, so a save advances at least one step every three ticks. A SET_NAME of the entity is durable at most 11,300 ms after it at 8x8/2if (343 steps of KLJ3's 14,240-byte container) and 3,680 ms at 1x1 with no save in flight, and 20,530 ms and 5,290 ms when marked just after another's save in flight took its first record, on a flash with no busy time (`save_window.bound_ms`, the harness README; 10,580 and 19,090 ms at KLJ2's 13,256 bytes by the same count); on the product's flash part at its datasheet maximum, 14,580 and 27,090 ms at 8x8 and 6,750 and 11,430 ms at 1x1, at KLJ3's 56 and 14 pages ([#1418](#the-next-page-in-the-step-that-finds-the-last-one-ended-1418); 15,370 and 28,670 ms at 8x8/2if by the 2026-11-04 record, at KLJ2's 52 pages, [above](#aged-windows-a-change-while-a-save-is-in-flight-and-the-retry)). Since #920 a save in flight also takes a step in every pass that takes nothing, so wherever the input leaves passes empty it is far faster than its worst case, and a change marked during a capture joins it. The contract's buckets bound the records' rate, and with every receive channel at its refill rate with its bursts the step is never held off to the limit (`save-held`, durable as fast as alone); the event sources are coalesced but not rated, and a grandmaster change as every pass starts holds every step to it (`save-starved`, `save-second`). Such input before a window can open it at the age limit, and it then takes one aged step among its records; a window opened from idle takes none, since its longest drain, 17.559 ms by the 2026-11-05 record (`65a56d02`, [above](#the-retrys-age-limit-the-transmit-the-ticks-cap-and-every-pass-class)), is shorter than the two ticks before its third centisecond. #823's 0.5 s is the append-only design's writer's, through this same step; this image does not meet it.
 - **THE TIERS** ([above](#the-tiers)) replace the three bounds the loop held by construction before them, a change-notice retry's, THE TRANSMIT's (`CTRL_LOOP_TX_MS`) and SRP's (`CTRL_LOOP_SRP_MS`), each now a row by every source (THE TRANSMIT's at 240 ms less the armed join time and `T_egress`, 49 ms at 19 cs: #894's contingent ruling and [the egress ruling](https://github.com/kebag-logic/milan-fpga/issues/894#issuecomment-6867990126), item 1). The three bullets below record the loop before them.
 - **A change-notice retry** was taken only in a pass that took no input and dispatched no centisecond, after an aged step or an aged build, or, once held 4 ms past its time, in a pass of its own (THE RETRY in `ctrl_loop.h`), so no pass of a burst held one. Before THE TIERS a notice whose port answered was committed within 18 ms of the answer under any input, inside its 20 ms (`aecp.h`): 12.30 to 13.51 ms at both points under input that left no pass empty ([above](#the-retrys-age-limit-the-transmit-the-ticks-cap-and-every-pass-class)). Under them the first queued notice is a tier row: 14.72 ms within 20 at 1x1/1if, and 21.11 ms at 8x8/2if, stated 22 and reported, at this head (14.66 and 20.93 at #894's; [the table above](#the-queued-notices-at-stated-costs-and-the-first-notice)). Each notice owed ahead of it costs it its own round and the pass that sends it.
 - **SRP's MRPDU build was a pass class of its own** (THE TRANSMIT in `ctrl_loop.h`), taken only in a pass that took no record, at most one event and no centisecond, or once held past its age in a pass of its own, within `CTRL_LOOP_TX_MS`, 44 ms before THE TIERS, so every participant's MRPDU was sent within the 200 ms JoinTime (under THE TIERS the tx row, 34.00 ms within 49 at 1x1/1if and 104.25 at two interfaces at this head, which `CTRL_LOOP_TX_MS` states as 34 and 105 ms; 33.38 ms, 34 and 99 at #894's head). A pass that dispatches a centisecond takes one record of a channel (THE TICK's cap).

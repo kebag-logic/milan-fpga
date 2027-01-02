@@ -231,15 +231,17 @@ store a step in every pass, not one a centisecond. The sum for the largest conta
 |---|---:|---:|
 | the sector erase, tSE(max) | 3,000 ms | 3,000 ms |
 | 56 page programs, tPP(max) 5 ms | 280 ms | 280 ms |
-| 398 steps, one more for each further record ([the count](SPLIT_CONTROL_MEMORY.md#a-saves-worst-case-and-one-build-a-pass-either-way)), and a pass more after each of the 57 waits, at 2 ms a pass | 455 passes, 910 ms | 625 passes, 1,250 ms |
+| 398 steps (343 since #1418), one more for each further record ([the count](SPLIT_CONTROL_MEMORY.md#a-saves-worst-case-and-one-build-a-pass-either-way)), and a pass more after each of the 57 waits, at 2 ms a pass | 455 passes, 910 ms | 625 passes, 1,250 ms |
 | one save | 4,190 ms | 4,530 ms |
 | **two saves** | **8,380 ms** | **9,060 ms** |
 
+The sum stays at the 398 steps a save took before [#1418](SPLIT_CONTROL_MEMORY.md#the-next-page-in-the-step-that-finds-the-last-one-ended-1418),
+which took one from every page after the first, so it is an upper bound.
 The margin to the 12,000 ms is 2,940 ms, so a good flash loses no change, at any shape. The 2 ms a pass is itself an
 allowance: in the CPU simulation of section 8 such a pass takes 0.8 ms at 1x1, and the loop's heaviest pass with a step
 took 1.156 ms at 8x8 ([the measurement](SPLIT_CONTROL_MEMORY.md#a-burst-of-names-and-a-change-in-flight-920)). On the host
-models, with a pass every 2 ms, two saves of one changed name end 8,019 ms after the reset port at 8x8. At a step a
-centisecond they took 13,869 ms.
+models, with a pass every 2 ms, two saves of one changed name ended 8,019 ms after the reset port at 8x8 before #1418.
+At a step a centisecond they took 13,869 ms.
 
 **The hold has a limit, 12,000 ms, and the reload then comes even with a write open.** A REBOOT always ends in a
 reload. Three cases reach the limit: a flash that never answers idle, one whose status cannot be read, and, after the
