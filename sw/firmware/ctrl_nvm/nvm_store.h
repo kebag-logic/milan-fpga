@@ -31,7 +31,8 @@
  * window (the step that starts the capture, one for each changed record and
  * one more, the seal's NVM_STEP_BYTES stretches, the erase and its wait,
  * NVM_IMG_LEN / NVM_READ_BYTES read-backs for the blank check and as many for
- * the verify, and each page's issue and its wait), plus the few passes between
+ * the verify, the first page's issue, and each page's wait, which issues the
+ * next page), plus the few passes between
  * a centisecond and the step it brings. A change marked during a running
  * capture joins it (nvm_mark): a record it has yet to reach, or one no capture
  * holds, for which it walks again, one step more a walk. A change to a record
@@ -88,8 +89,8 @@ enum nvm_phase {
 	NVM_P_ERASE = 4,     /* start the erase of the slot that is not authoritative */
 	NVM_P_ERASE_WAIT = 5,
 	NVM_P_BLANKCHECK = 6,
-	NVM_P_PROGRAM = 7,   /* start one page program */
-	NVM_P_PROGRAM_WAIT = 8,
+	NVM_P_PROGRAM = 7,   /* start the first page program */
+	NVM_P_PROGRAM_WAIT = 8, /* ask for the page in flight; once it ended, start the next */
 	NVM_P_VERIFY = 9,    /* read back and compare */
 	NVM_P_HELD = 10      /* a slot's authority is unknown: changes are marked,
 			      * nothing is written until reset */

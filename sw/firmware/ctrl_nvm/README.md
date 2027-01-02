@@ -259,7 +259,7 @@ so a mark costs the same in any pass. Each
 | seal | decide (DR2b, DR2c below); then the header at the next sequence, then 256 bytes of CRC-32 per step |
 | erase | start the erase of the next block the container spans, in the slot that is NOT authoritative |
 | erase wait, blank check | poll once; then read back 128 bytes per step, all `0xFF` |
-| program, program wait | one page, in ascending order: the header page first, the trailer last |
+| program, program wait | issue the first page; then poll once, and when the page has ended issue the next one in the same step (#1418): ascending order, the header page first, the trailer last |
 | verify | read back 128 bytes per step and compare with the stage |
 | held | nothing, until reset: a slot is UNREAD (Boot, item 9) |
 
@@ -327,7 +327,8 @@ durable at most its window (1,000 ms; 100 ms for a binding record) after it
 plus 30 ms for each step of its save after that window (the step that starts
 the capture, one for each changed record and
 one more, the seal's 256-byte stretches, the erase and its wait, the read-backs
-of the blank check and of the verify, each page's issue and its wait), and
+of the blank check and of the verify, the first page's issue, and each page's
+wait, which issues the next page), and
 10 ms for the change's own pass and the ticks' dispatch (`nvm_store.h`). A
 change marked during a running capture joins it; one to a record the capture
 has taken, or marked after the capture, is the next save's, which starts at
@@ -335,10 +336,10 @@ the first idle step after the save in flight with no window, so it waits first
 for the rest of that save, at worst all its steps but two (#920); a binding
 record's change marked so opens the next 100 ms window, and its save starts at
 the later of that step and that window's end (#1009). A SET_NAME of
-the entity, which marks both its names, is 382 steps at 8x8 (KLJ3's 13,584 B
-container, one interface or two): 12,470 ms alone and 22,870 ms beside
-another's save in flight, 4,070 and 6,070 ms at 1x1, with no flash busy time;
-a burst marking every name, 15,620 ms at 8x8 and 5,180 ms at 1x1. A part's busy
+the entity, which marks both its names, is 329 steps at 8x8 (KLJ3's 13,584 B
+container, one interface or two): 10,880 ms alone and 19,690 ms beside
+another's save in flight, 3,680 and 5,290 ms at 1x1, with no flash busy time;
+a burst marking every name, 14,030 ms at 8x8 and 4,790 ms at 1x1. A part's busy
 time adds at most its erase time and its page programs': 3,270 ms a save at
 8x8 and 3,070 ms at 1x1 on the part of
 [section 9.4 of the fast-connect design](../../../docs/design/SAVED_STATE_FASTCONNECT.md#94-the-deadlines).
@@ -418,18 +419,25 @@ access to the command master costs 40 ns, and CPU work costs none of it.
   command-master stall armed holds every service call under
   `NOMINAL_CALL_US` = 250 us. That figure is a page program's link time,
   (5 + 256) x 0.64 us = 167 us, plus its 1,050-odd command-master accesses,
-  42 us, with room for the few around them. Measured over every such run of
-  the suite, at every shape: the longest call is 168 us on the model port
-  and 210 us on LiteSPI.
+  42 us, with room for the few around them and for the poll that finds the page
+  before it ended (#1418). Measured over every such run of
+  the suite, at every shape: the longest call is 170 us on the model port
+  and 218 us on LiteSPI.
 - **The cumulative bound for a slow or stalled master, asserted in model
-  time.** Every run, stalled or not, holds every service call under
-  `CALL_BOUND_US` = 2,213 us. That is the sum of four terms:
+  time.** One call of the port runs at most `CALL_BOUND_US` = 2,213 us. That
+  is the sum of four terms:
   - the port's deadline, 2,000 us;
   - one check interval: 64 status reads and two timer reads at 40 ns, 3 us;
   - the rest of the call at the ready pace, when the master stops being slow
     just before the deadline: at most a page program's accesses, 42 us;
   - the link time of the window the call closes, which the model charges
     when chip select rises: at most 168 us.
+
+  A step makes one call, or two when its poll finds a page ended and it issues
+  the next one (#1418). The poll has nine waits, a drain and two for each of its
+  four bytes, each of at most 4,096 reads, 164 us; with 210 us for its own bytes
+  that is 1,686 us. Every run, stalled or not, holds every service call under the
+  sum, `STEP_BOUND_US` = 3,899 us.
 
   Measured at 1x1 and 8x8 (`port_stall`, `port_deadline`):
 
@@ -439,6 +447,7 @@ access to the command master costs 40 ns, and CPU work costs none of it.
   | two drains slowed by 4,000 reads | 859 us | the commit completes |
   | ten TX waits slowed by 4,000 reads | 1,859 us | the commit completes |
   | twelve TX waits slowed by 4,000 reads, the last ending just before the deadline | 2,189 us | the call finishes past the deadline at the ready pace; the commit completes |
+  | sixteen TX waits slowed by 4,000 reads, four in a poll and twelve in the page its step issues next | 2,858 us | the commit completes |
   | every TX wait slowed by 4,000 reads, none reaching `LS_POLL_MAX` | 2,009 us | each page program fails at the deadline, three attempts, the set abandoned, the authority untouched |
   | TX stalled for good in one wait | 210 us | that call fails after 4,096 reads, 164 us; the retry commits |
   | a drain that never empties | 333 us | that call fails after 4,097 drain reads; the retry commits |
@@ -647,6 +656,15 @@ under any shape header but the host suite's own, which alone defines
   - [`test/test_nvm_litespi.cpp`](test/test_nvm_litespi.cpp): the port's
     own refusals before the command master is touched, and a drain that ends
     on the call's deadline.
+- **The next page** ([`test/test_nvm_next_page.cpp`](test/test_nvm_next_page.cpp), #1418),
+  on GoogleMock's flash port, which records each step's calls: every step
+  from the first page's issue to durable is compared with the calls the
+  container's length gives.
+  - The step whose poll finds a page ended issues the next page, a page still
+    busy issues nothing, and the verify follows the last page.
+  - A poll that fails, a page past its 50 ms and an issue the port refuses each
+    end the attempt in their own step, at the first, a middle and the last page,
+    and nothing is issued before the retry's erase.
 - **The first-dirty windows** ([`test/test_nvm_window.cpp`](test/test_nvm_window.cpp), #1009),
   each on both ports (the burst with an erase of 120 ms and a page of 0.5 ms
   modelled, the swept cuts with an erase of 150 ms):

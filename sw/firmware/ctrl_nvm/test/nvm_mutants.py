@@ -7,7 +7,8 @@ seam must match its file exactly once, so a line that moves breaks the
 self-test rather than compiling unchanged), and names the checks that must
 fail on it. A check is a GoogleTest test of that name (test_nvm_boot.cpp,
 test_nvm_write.cpp, test_nvm_vector.cpp, test_nvm_more.cpp,
-test_nvm_codec.cpp, test_nvm_flashmock.cpp, test_nvm_litespi.cpp and the two
+test_nvm_codec.cpp, test_nvm_flashmock.cpp, test_nvm_next_page.cpp,
+test_nvm_litespi.cpp and the two
 doctored shapes' test_nvm_shapes.cpp), on either port it runs on. A named
 check whose test stays green is a finding: the test cannot fail for the
 defect it claims to detect. Every check of the suite is named by at least one
@@ -566,6 +567,22 @@ MUTANTS = (
              "\tif (f->program(f->ctx, nvm_slot_addr(nvm.target) + at, nvm_stage + at, n)) {"),
             (STORE, "\tnvm.pos += nvm.len;", "\tnvm.pos += NVM_FLASH_PAGE;")),
            ("first_commit_bytes",)),
+    # THE NEXT PAGE (#1418): issued by the step whose question found the last one programmed
+    _m("next_page_waits_a_pass", STORE, "\tif (nvm.pos < NVM_IMG_LEN) {\n\t\tnvm_program_step();",
+       "\tif (nvm.pos < NVM_IMG_LEN) {\n\t\tnvm.st.phase = NVM_P_PROGRAM;", "next_page_issue"),
+    _m("next_page_while_busy", STORE, "MILAN_NVM_PROGRAM_TIMEOUT_MS), NVM_VD_PROGRAM))",
+       "MILAN_NVM_PROGRAM_TIMEOUT_MS), NVM_VD_PROGRAM) ||\n\t\t    nvm.st.phase == NVM_P_PROGRAM_WAIT)",
+       "next_page_issue"),
+    _m("next_page_after_a_failed_question", STORE, "MILAN_NVM_PROGRAM_TIMEOUT_MS), NVM_VD_PROGRAM))",
+       "MILAN_NVM_PROGRAM_TIMEOUT_MS), NVM_VD_PROGRAM) ||\n\t\t    nvm.st.phase == NVM_P_IDLE)",
+       "page_question_fails"),
+    _m("next_page_keeps_the_first_ones_start", STORE, "\tif (nvm.pos < NVM_IMG_LEN) {\n\t\tnvm_program_step();",
+       "\tif (nvm.pos < NVM_IMG_LEN) {\n\t\tuint64_t first = nvm.op_start_us;\n\n\t\tnvm_program_step();\n"
+       "\t\tnvm.op_start_us = first;", "page_question_fails"),
+    _m("page_beyond_the_image", STORE, "\tif (nvm.pos < NVM_IMG_LEN) {\n\t\tnvm_program_step();",
+       "\tif (nvm.pos <= NVM_IMG_LEN) {\n\t\tnvm_program_step();", "next_page_issue"),
+    _m("next_page_to_the_other_slot", STORE, "\tif (nvm.pos < NVM_IMG_LEN) {\n\t\tnvm_program_step();",
+       "\tif (nvm.pos < NVM_IMG_LEN) {\n\t\tnvm.target = !nvm.target;\n\t\tnvm_program_step();", "powercut"),
     Mutant("capture_in_one_step",
            ((STORE, "\tnvm.cursor = nvm_rec_next(r);\n\tnvm_open_take(&nvm.dirty, r.id);\n"
                     "\tnvm_open_set(&nvm.inflight, r.id);\n\tnvm_latch(r);\n}",

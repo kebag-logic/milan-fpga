@@ -211,9 +211,9 @@ def phase_opening(g: scenario.Group, waits: int) -> tuple[list[str], list[str]]:
 def save_checks() -> list[Check]:
     """A save in a composed window: each flash phase at eight tick phases, after the save's own event."""
     p = scenario.Point('8x8', 'endstation_ax7101_8x8', 2, 1, 2, 8, 8)
-    # a step a pass (#920): a read-back's pass about 1 ms, a page's issue and wait 2 ms, the verify 2 ms after the
-    # last of the container's 52 pages
-    want = {'blank': (['flash erase 1'], 1), 'program': (['flash program 1'], 2),
+    # a step a pass (#920), about 1 ms: a read-back's, or a page's wait and the next one's issue (#1418); the verify
+    # 2 ms after the last of the container's 52 pages
+    want = {'blank': (['flash erase 1'], 1), 'program': (['flash program 1'], 1),
             'verify': (['flash program 52', f'cycles {2 * scenario.MS}'], 1)}
     seen: dict[str, list] = {}
     windows = save_window.windows(p, 13_256)
@@ -413,13 +413,13 @@ def bound_checks() -> list[Check]:
              "programs", save_window.rec_hdr() == 10, str(save_window.rec_hdr())),
             ("a save's stated worst case is its 1,000 ms first-dirty window, then each of its steps at most three "
              "ticks after the one before (THE STEP's age limit, two centiseconds, plus one), and 10 ms: for a SET_NAME "
-             "of the entity, which marks its two names, 12,110 ms at 8x8/2if (370 steps of a 13,256-byte container) "
-             "and 4,070 ms at 1x1 (102 of 3,336 bytes)", got == (2, 2, 370, 12_110, 102, 4_070), str(got)),
+             "of the entity, which marks its two names, 10,580 ms at 8x8/2if (319 steps of a 13,256-byte container) "
+             "and 3,680 ms at 1x1 (89 of 3,336 bytes)", got == (2, 2, 319, 10_580, 89, 3_680), str(got)),
             ("a change marked while a save is in flight, after its capture took the change's first record, waits for "
              "the rest of that save, its steps less two, then its own, which starts at the first idle step after it "
-             "with no window (#920): for a SET_NAME of the entity beside another's save, 22,150 ms at 8x8/2if (368 "
-             "and 370 steps), 6,070 ms at 1x1 (100 and 102), and a 768-byte container's 1,570 ms (25 and 27), shorter "
-             "than its window and its save", flight == (22_150, 6_070, 1_570), str(flight))]
+             "with no window (#920): for a SET_NAME of the entity beside another's save, 19,090 ms at 8x8/2if (317 "
+             "and 319 steps), 5,290 ms at 1x1 (87 and 89), and a 768-byte container's 1,450 ms (23 and 25), shorter "
+             "than its window and its save", flight == (19_090, 5_290, 1_450), str(flight))]
 
 
 def save_time_checks(sys_hz: int, cpu_hz: int) -> list[Check]:

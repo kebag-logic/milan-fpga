@@ -690,7 +690,10 @@ TEST_F(NvmLitespi, port_stall) {
 // LS_POLL_MAX, and each page program fails at the deadline: the attempt fails
 // VD_PROGRAM, the authority is untouched, three attempts are spent and the
 // loop keeps running; once the master is well, a changed value commits. Every
-// call stays within CALL_BOUND_US of model time.
+// call stays within CALL_BOUND_US of model time. A step whose poll finds a page
+// ended makes two calls (#1418): with the poll's four waits slowed as well as
+// the next page's twelve it takes longer than one call may, and stays within
+// both calls' bounds.
 TEST_F(NvmLitespi, port_deadline) {
     Files f = fx().files({{"g.bin", "golden@5"}});
     const unsigned rid = rids().back();
@@ -705,6 +708,12 @@ TEST_F(NvmLitespi, port_deadline) {
     EXPECT_TRUE(r.at("ok") == 1 && r.at("failed") == 0 && r.at("ls_stalled") == 12 && kLsCallUs < r.at("max_call_us") &&
                 r.at("max_call_us") <= kCallBoundUs)
         << "twelve slowed waits: " << r.text();
+    r = go(port(), f,
+           {"--slot-b", "g.bin", "--boot", "--times", "150:0", "--set", set_word(rid, one_change(30).second),
+            "--until-phase", num(NVM_P_PROGRAM_WAIT), "--ls-stall", "tx:16:0:4000", "--until-idle"});
+    EXPECT_TRUE(r.at("ok") == 1 && r.at("failed") == 0 && r.at("ls_stalled") == 16 &&
+                kCallBoundUs < r.at("max_call_us") && r.at("max_call_us") <= kStepBoundUs)
+        << "a slowed poll and the next page's slowed waits in one step: " << r.text();
     r = go(port(), f,
            concat(head, {"--ls-stall", "tx:999999:0:4000", "--run-ms", "10000", "--dump-slot-b", "b.bin", "--ls-stall",
                          "none:0", "--set", set_word(rid, value(rid, 31)), "--until-idle"}),
