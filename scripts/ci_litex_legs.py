@@ -61,8 +61,8 @@ SECONDS = {
     "test_ctrl_memory": 284,
     "test_gmii_rx_capture": 0,
     "test_gptp_tx_timestamp": 477,
-    #: #1421: measured locally on two CPUs (8.8 s) x the same factor, a stand-in until its first hosted verdict row
-    "test_milan_arm_image": 13,
+    #: #1421: measured locally on two CPUs (10 s) x the same factor, a stand-in until its first hosted verdict row
+    "test_milan_arm_image": 14,
     #: #1032: measured locally (4.3 s), a stand-in until its first hosted leg's verdict row
     "test_milan_gmii_mii": 5,
     #: measured locally (15, 5.9, 20 and 13 s) x the #998 factor 1.41, stand-ins until their first hosted verdict rows

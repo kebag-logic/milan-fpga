@@ -520,7 +520,7 @@ Areas follow the directory tree.
 | [tb/verilator/reboot_ctrl/README.md](../tb/verilator/reboot_ctrl/README.md) | verification | reboot_ctrl -- the end-station reset on an AECP REBOOT | `tb/verilator/reboot_ctrl`, `hdl/milan`, `tb/verilator/pp_shadow` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/stream_query/README.md](../tb/verilator/stream_query/README.md) | verification | stream_query -- the GET_STREAM_INFO, GET_AVB_INFO and GET_AS_PATH answer face | `tb/verilator/stream_query`, `sw/mailbox`, `hdl/milan/query` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/tsn_fuzz/README.md](../tb/verilator/tsn_fuzz/README.md) | verification | `tsn_fuzz` - IEEE 1722 field-validation campaign | `tb/verilator/tsn_fuzz`, `scripts`, `hdl/ieee1722/avtp`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
-| [tb/verilator/zynq_image_rx/README.md](../tb/verilator/zynq_image_rx/README.md) | verification | What the Zynq-7020 image receives without the receive filter | `tb/verilator/zynq_image_rx`, `sw/litex`, `tb/verilator/pp_shadow` | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/zynq_image_rx/README.md](../tb/verilator/zynq_image_rx/README.md) | verification | What the Zynq-7020 image receives without the receive filter | `tb/verilator/zynq_image_rx`, `sw/litex`, `hdl/ieee8021as/gptp_plane` | current | no recorded contradiction | area lane | module READMEs |
 
 ### tests
 

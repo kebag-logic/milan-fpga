@@ -2132,7 +2132,7 @@ its leg, run in a second leg, failed, skipped or timed out, a lost leg and a
 red runner exit are each refused, naming the simulation or the leg, and
 `ci_gate_workflows_selftest.py` plants each of them. The legs hold 895
 seconds (`test_soc_timing_cuts`, `test_ctrl_arm_window`, `test_ctrl_crossing`,
-`test_cpu_memory_port_cdc`, `test_nvm_split_target` and four short ones), 893
+`test_cpu_memory_port_cdc`, `test_nvm_split_target` and four short ones), 894
 (`test_gptp_tx_timestamp`, `test_ctrl_ledger`, `test_zynq_image_rx`,
 `test_ctrl_fetch_port` and two short ones) and 897 (`test_retained_cdc_storage`,
 `test_ctrl_memory`, `test_ctrl_chi_window`, `test_ctrl_region_decode` and four
@@ -2156,8 +2156,8 @@ compiler cache, times the same factor.
 
 `test_zynq_image_rx` (#1421) runs the datapath of the Zynq-7020 image with and
 without the receive filter. It, `test_milan_arm_image`
-and `test_milan_jtag_image` enter at 65, 13 and 9 seconds: their local times,
-46, 8.8 and 5.9 seconds on two CPUs, times the same factor.
+and `test_milan_jtag_image` enter at 65, 14 and 9 seconds: their local times,
+46, 10 and 5.9 seconds on two CPUs, times the same factor.
 
 `test_ctrl_fetch_port` (#1409) runs a fifth one: the instruction cache's own
 read port on the program memory. It enters at 60 seconds: its local time, 42
