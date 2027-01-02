@@ -795,6 +795,20 @@ static void nvm_program_step(void)
 	nvm.st.phase = NVM_P_PROGRAM_WAIT;
 }
 
+/* The page in flight is programmed. The next page is issued in this step, not
+ * in the next pass's, so a save does not wait a pass more for each page
+ * (#1418). */
+static void nvm_page_done(void)
+{
+	nvm.pos += nvm.len;
+	if (nvm.pos < NVM_IMG_LEN) {
+		nvm_program_step();
+		return;
+	}
+	nvm.pos = 0;
+	nvm.st.phase = NVM_P_VERIFY;
+}
+
 /* The authority moves; nothing clears the abandoned-set record (DR2c). */
 static void nvm_commit_done(void)
 {
@@ -859,12 +873,8 @@ static void nvm_step(void)
 		nvm_program_step();
 		break;
 	case NVM_P_PROGRAM_WAIT:
-		if (nvm_wait(NVM_US(MILAN_NVM_PROGRAM_TIMEOUT_MS), NVM_VD_PROGRAM)) {
-			nvm.pos += nvm.len;
-			nvm.st.phase = (nvm.pos < NVM_IMG_LEN) ? NVM_P_PROGRAM : NVM_P_VERIFY;
-			if (nvm.st.phase == NVM_P_VERIFY)
-				nvm.pos = 0;
-		}
+		if (nvm_wait(NVM_US(MILAN_NVM_PROGRAM_TIMEOUT_MS), NVM_VD_PROGRAM))
+			nvm_page_done();
 		break;
 	case NVM_P_VERIFY:
 		nvm_verify_step();
