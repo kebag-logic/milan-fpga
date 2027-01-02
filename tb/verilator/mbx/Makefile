@@ -9,12 +9,12 @@
 #                    then the firmware co-simulation over the real RTL, then the
 #                    same checks on a two-interface variant of the contract
 #                    through both adapters and on the host model (run-if2), then
-#                    fourteen planted RTL defects (one per leaf, one in the
+#                    sixteen planted RTL defects (one per leaf, one in the
 #                    skeleton, one in the filter's tuple, one in the
 #                    publication block, one in the face block, one per
-#                    timing cut of #870, the held frame's of #917 and the
-#                    merge's MRP first of #1109), each
-#                    of which must redden the check it names (mutants.py
+#                    timing cut of #870, the held frame's of #917, the
+#                    merge's MRP first of #1109, and the registered choice
+#                    and occupancy of #1417), each of which must redden the check it names (mutants.py
 #                    --quick)
 #   make census    - the publication census over milan_datapath as the pinned
 #                    sv2v and Yosys elaborate it (both on PATH, or named by

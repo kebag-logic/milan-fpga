@@ -42,6 +42,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[2] / "scripts")]
 import access_defects  # noqa: E402
+import choice_defects  # noqa: E402
 import mutant_stage  # noqa: E402
 RTL = HERE.parents[2] / "hdl" / "milan" / "mailbox"
 GEN = HERE.parents[2] / "sw" / "mailbox" / "gen_mailbox.py"
@@ -148,10 +149,10 @@ ARMS = (
     Arm("tx-ties-last-index", "KL_mbx_tx.sv",
         "(scan_c_r == FIRST_CH_C || dseq_w[15])", "(scan_c_r == FIRST_CH_C || dseq_w[15] || dseq_w == 16'd0)", 0,
         "X2 equal SEQs leave by channel index"),
-    Arm("evt-rearm-keeps-tag", "KL_mbx_evt.sv", "          tag_r[SW_C'(tmr_slot_i)] <= tmr_tag_i;\n", "", 0,
+    Arm("evt-rearm-keeps-tag", "KL_mbx_evt.sv", "            tag_r[s] <= tmr_tag_i;\n", "", 0,
         "M1 a re-armed slot expires once, with the second arm's tag"),
-    Arm("evt-cancel-arms", "KL_mbx_evt.sv", "armed_r[SW_C'(tmr_slot_i)] <= (32'(tmr_op_i) == MBX_TMR_OP_ARM_C);",
-        "armed_r[SW_C'(tmr_slot_i)] <= 1'b1;", 0, "M0 no event by +4 ms"),
+    Arm("evt-cancel-arms", "KL_mbx_evt.sv", "armed_r[s] <= cmd_arms_w;", "armed_r[s] <= 1'b1;", 0,
+        "M0 no event by +4 ms"),
     Arm("evt-tick-count-lost", "KL_mbx_evt.sv", "tick_cnt_r <= tick_cnt_r + 16'd1;", "tick_cnt_r <= 16'd1;", 0,
         "K1 carrying every tick"),
     Arm("top-tick-always-enabled", "KL_mbx.sv", ".tick_en_i         (tick_ctl_r[MBX_TICK_CTL_EN_LSB_C]),",
@@ -187,14 +188,11 @@ ARMS = (
         "+ 32'd1 >= 2 * MBX_CH_RATE_REFILL_MS_TBL_C[c]);", 0, "T1 one refill period buys exactly one more frame"),
     Arm("tx-lanes-reversed", "KL_mbx_tx.sv", "assign tx_data_o  = pw_r[8*lane_r +: 8];",
         "assign tx_data_o  = pw_r[8*(2'd3 - lane_r) +: 8];", 0, "X0 the first frame leaves byte for byte"),
-    Arm("evt-link-never-posts", "KL_mbx_evt.sv", "if (!any_w && link_up_i[i] != posted_up_r[i]) begin",
-        "if (1'b0) begin", 0, "E0 a link rise posts a LINK event"),
+    Arm("evt-link-never-posts", "KL_mbx_evt.sv", "link_has_w[i] = link_up_i[i] != posted_up_r[i];",
+        "link_has_w[i] = 1'b0;", 0, "E0 a link rise posts a LINK event"),
     Arm("evt-gm-domain-dropped", "KL_mbx_evt.sv",
-        "w3_w = 32'(gptp_domain_i[8*src_if_w +: 8]) << MBX_EV_GM_W3_DOMAIN_LSB_C;", "w3_w = '0;", 0,
+        "w3_w = 32'(gptp_domain_i[8*src_if_r +: 8]) << MBX_EV_GM_W3_DOMAIN_LSB_C;", "w3_w = '0;", 0,
         "E1 GM DOMAIN"),
-    Arm("evt-expires-late", "KL_mbx_evt.sv", "$signed(now_ms_i - dl_r[scan_r]) >= 0",
-        "$signed(now_ms_i - dl_r[scan_r]) > 0",
-        0, "M0 slot 3 expires at its deadline"),
     Arm("top-irq-enable-unmasked", "KL_mbx.sv",
         "if (wr_w && off_w == AW2_C'(MBX_REG_IRQ_ENABLE_C)) irq_enable_r <= host_wdata_i & (",
         "if (wr_w && off_w == AW2_C'(MBX_REG_IRQ_ENABLE_C)) irq_enable_r <= host_wdata_i | (", 0,
@@ -214,13 +212,12 @@ ARMS = (
         "                     ? 16'd0 : ring_words_w - stored_words_w;",
         "free_words_w   = ring_words_w - stored_words_w;",
         0, "H0 an RX_TAIL ahead of RX_HEAD stores nothing"),
-    Arm("tx-head-unguarded", "KL_mbx_tx.sv", "&& occ_w <= ring_words_w && rec_words_w <= occ_w;",
-        "&& rec_words_w <= occ_w;", 0, "H1 a TX_HEAD more than the ring ahead of TX_TAIL is refused"),
+    Arm("tx-head-unguarded", "KL_mbx_tx.sv", "&& behind_r <= ring_words_w - 16'(MBX_TX_HDR_WORDS_C) && ",
+        "&& ", 0, "H1 a TX_HEAD more than the ring ahead of TX_TAIL is refused"),
     Arm("evt-tail-unguarded", "KL_mbx_evt.sv",
-        "free_w = (used_w > 16'(MBX_EVT_WORDS_C)) ? 16'd0 : 16'(MBX_EVT_WORDS_C) - used_w;",
-        "free_w = 16'(MBX_EVT_WORDS_C) - used_w;", 0, "H2 an EVT_TAIL ahead of EVT_HEAD posts nothing"),
-    Arm("evt-only-exact-deadline", "KL_mbx_evt.sv", "$signed(now_ms_i - dl_r[scan_r]) >= 0",
-        "now_ms_i == dl_r[scan_r]", 0, "M2 a deadline already past expires at once"),
+        "room_w = used_w <= 16'(MBX_EVT_WORDS_C - MBX_EV_WORDS_C);",
+        "room_w = 16'(MBX_EVT_WORDS_C) - used_w >= 16'(MBX_EV_WORDS_C);",
+        0, "H2 an EVT_TAIL ahead of EVT_HEAD posts nothing"),
     Arm("wb-address-shifted", "KL_mbx_wb.sv", "assign host_addr_o  = wb_adr_i[ADDR_W_P-1:0];",
         "assign host_addr_o  = {wb_adr_i[ADDR_W_P-2:0], 1'b0};", 0, "R0 CAPS.N_CH"),
     Arm("axil-read-uses-write-address", "KL_mbx_axil.sv",
@@ -856,15 +853,18 @@ ARMS += (
 
 #: Registers written and read as close together as an adapter allows, and across a reset (#1321).
 ARMS += tuple(Arm(*row) for row in access_defects.ROWS)
+#: The event's choice one cycle before its record, and the transmit occupancy one cycle before its check (#1417).
+ARMS += tuple(Arm(*row) for row in choice_defects.ROWS)
 
 #: One defect per leaf and one in the skeleton, one in the filter's tuple, one
 #: in the publication block, one in the face block, one per timing cut (#870)
-#: the held record's (#917) and the merge's MRP first (#1109): the arms the suite's default target runs.
+#: the held record's (#917), the merge's MRP first (#1109), and the
+#: registered choice and occupancy (#1417): the arms the suite's default target runs.
 QUICK = ("rx-lanes-big-endian", "tx-refusal-no-flush", "evt-tick-count-lost", "top-partial-strobe-accepted",
          "rx-dst-ignored", "top-pub-sid-valid-held-high", "top-face-identify-from-cur-config",
          "top-read-mux-on-the-bus", "rx-head-published-one-cycle-early", "rx-ring-port-zeroed-by-the-decision",
          "rx-verdict-acts-unregistered", "top-read-select-overlaps-another", "rx-drop-instead-of-hold",
-         "tx-commit-order-only")
+         "tx-commit-order-only", "evt-count-lost-in-the-choice", "tx-occupancy-of-another-channel")
 
 
 def recipe() -> list[str]:

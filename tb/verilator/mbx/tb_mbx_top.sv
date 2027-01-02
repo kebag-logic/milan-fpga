@@ -228,7 +228,16 @@ module tb_mbx_top
                                                        //! of the read multiplexer set (bit 1), or two (bit 2)
   output logic [1:0]                 probe_rx_hold_o,  //! bit 0 a channel holds a frame (#917), bit 1 one holds
                                                        //! a frame while its bucket holds a token
-  output logic                       probe_host_req_o  //! a request stands on the mailbox's host port
+  output logic                       probe_host_req_o, //! a request stands on the mailbox's host port
+  // the event poster and the heads of the transmit rings (#1417)
+  output logic                       probe_evt_wr_o,   //! an event ring word is written at this edge
+  output logic [$clog2(MBX_EVT_WORDS_C)-1:0] probe_evt_addr_o,  //! its index inside the ring
+  output logic [31:0]                probe_evt_data_o, //! the word
+  output logic [15:0]                probe_evt_head_o, //! EVT_HEAD
+  output logic [15:0]                probe_evt_tail_o, //! EVT_TAIL as KL_mbx_evt sees it
+  output logic                       probe_evt_tick_en_o,   //! TICK_CTL.EN as KL_mbx_evt sees it
+  output logic                       probe_evt_tmr_cmd_o,   //! TMR_CMD is written at this edge
+  output logic [MBX_N_CH_C*16-1:0]   probe_tx_head_o   //! TX_HEAD per channel, as KL_mbx_tx sees it
 );
 
   // KL_mbx's struct ports (contract 2.2 to 2.4), one struct an interface: the pins above give the harness each field
@@ -434,6 +443,14 @@ module tb_mbx_top
       assign probe_rd_sel_o   = {u_mbx.rd_q_r && !$onehot0(u_mbx.rd_hit_w), u_mbx.rd_q_r && |u_mbx.rd_hit_w,
                                  u_mbx.rd_q_r};
       assign probe_host_req_o = host_req_w;
+      assign probe_evt_wr_o      = u_mbx.evw_en_w;
+      assign probe_evt_addr_o    = u_mbx.evw_addr_w;
+      assign probe_evt_data_o    = u_mbx.evw_data_w;
+      assign probe_evt_head_o    = u_mbx.evt_head_w;
+      assign probe_evt_tail_o    = u_mbx.u_evt.evt_tail_words_i;
+      assign probe_evt_tick_en_o = u_mbx.u_evt.tick_en_i;
+      assign probe_evt_tmr_cmd_o = u_mbx.tmr_cmd_p_w;
+      assign probe_tx_head_o     = u_mbx.tx_head_w;
       // the held records (#917): a channel holds one only while its bucket is empty
       always_comb begin : hold_probe
         probe_rx_hold_o = '0;
@@ -458,6 +475,14 @@ module tb_mbx_top
       assign probe_rd_sel_o   = '0;
       assign probe_rx_hold_o  = '0;
       assign probe_host_req_o = 1'b0;
+      assign probe_evt_wr_o      = 1'b0;
+      assign probe_evt_addr_o    = '0;
+      assign probe_evt_data_o    = '0;
+      assign probe_evt_head_o    = '0;
+      assign probe_evt_tail_o    = '0;
+      assign probe_evt_tick_en_o = 1'b0;
+      assign probe_evt_tmr_cmd_o = 1'b0;
+      assign probe_tx_head_o     = '0;
       logic unused_noise_w;
       assign unused_noise_w = ^{noise_addr_i, noise_data_i, noise_ctl_i};
     end : g_soc
@@ -556,6 +581,14 @@ module tb_mbx_top
     assign probe_rd_sel_o   = {u_chi.u_mbx.rd_q_r && !$onehot0(u_chi.u_mbx.rd_hit_w),
                                u_chi.u_mbx.rd_q_r && |u_chi.u_mbx.rd_hit_w, u_chi.u_mbx.rd_q_r};
     assign probe_host_req_o = u_chi.u_mbx.host_req_i;
+    assign probe_evt_wr_o      = u_chi.u_mbx.evw_en_w;
+    assign probe_evt_addr_o    = u_chi.u_mbx.evw_addr_w;
+    assign probe_evt_data_o    = u_chi.u_mbx.evw_data_w;
+    assign probe_evt_head_o    = u_chi.u_mbx.evt_head_w;
+    assign probe_evt_tail_o    = u_chi.u_mbx.u_evt.evt_tail_words_i;
+    assign probe_evt_tick_en_o = u_chi.u_mbx.u_evt.tick_en_i;
+    assign probe_evt_tmr_cmd_o = u_chi.u_mbx.tmr_cmd_p_w;
+    assign probe_tx_head_o     = u_chi.u_mbx.tx_head_w;
     always_comb begin : hold_probe
       probe_rx_hold_o = '0;
       for (int c = 0; c < int'(MBX_N_CH_C); c++) begin

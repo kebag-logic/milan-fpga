@@ -39,14 +39,28 @@ When several sources have something to post, the first in this table goes first.
 
 **A record is posted only into four free words.** So the ring cannot overflow. An `EVT_TAIL` out of range leaves no free word: nothing is posted until the firmware corrects it.
 
-A record takes five cycles: one to choose the source and make the record, four to write it. `EVT_HEAD` moves after the last word.
+A record takes six cycles: one to choose the source and measure the room, one to make the record, four to write it. `EVT_HEAD` moves after the last word.
+
+**Things can change between the choice and the record.** The module then does this:
+
+| What happens | In the choice cycle | In the next cycle, where the record is made |
+|---|---|---|
+| the link goes back to its old level | nothing was chosen, so no record | the record has the level that was chosen; the way back is the next record |
+| another grandmaster change | in this record, which has the newest identity | a record of its own follows |
+| another change of a counted source | counted in this record | counted in the next one |
+| a counter change of the same descriptor | in this record | waits for the next epoch |
+| a command for the timer that was chosen | no record of the old arm | the record arrives, with the old tag |
+| `TICK_CTL.EN` is cleared | no record | the record arrives |
+| the epoch ends | the record belongs to the new epoch | the same |
+| the firmware writes `EVT_TAIL` | the room is measured with the value before the write, so the record is not made; the module chooses again with the new one | the record arrives |
+| a reset | no record | no record |
 
 ## A timer
 
 Arm writes the deadline (`TMR_DEADLINE`, in `NOW_MS`), then the command (`TMR_CMD`: slot, tag, operation). Cancel writes only the command.
 
 The module looks at one slot in each cycle. An armed slot whose deadline passed is marked, and posted when its turn comes.
-Either command clears the mark, so an expiry that is not yet selected disappears. A record selected on or before that clock edge still arrives, with its old tag.
+Either command clears the mark, so an expiry whose record is not yet made disappears. A record made on or before that clock edge still arrives, with its old tag.
 
 **The tag is for that record.** The module cannot take it back. The firmware compares the record's tag with that of its last arm and discards an old one.
 
@@ -62,7 +76,7 @@ A descriptor without a bit of its own sets the bit `ALL`: the firmware then has 
 ## How to modify
 
 - **More timers, another tick, another holdoff:** change [`sw/mailbox/mailbox.yaml`](../../../../sw/mailbox/mailbox.yaml) and run `python3 sw/mailbox/gen_mailbox.py --write`, then `python3 sw/mailbox/gen_mailbox.py --check --crosscheck`.
-- **A new source:** add its record to the contract, then a state in `src_t`, its place in the block `choose`, its words in the block `record`, and a flag or a count in the block `poster`. Keep the rule of one waiting record.
+- **A new source:** add its record to the contract, then a state in `src_t`, its place in the block `choose` (and in `gone_w`, if it can lose what it has without a post), its words in the block `record`, and a flag or a count in the block `poster`. Keep the rule of one waiting record.
 
 ## Impact and check
 

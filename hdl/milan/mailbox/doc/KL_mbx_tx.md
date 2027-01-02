@@ -20,7 +20,7 @@
 |---|---|---|
 | 1 | `IDLE_S` | The module waits until a channel is pending: its `TX_HEAD` is not equal to its `TX_TAIL`. |
 | 2 | `SCAN_S` | It reads header word 1 of the oldest record of each pending channel, one channel a cycle, and keeps the best one. |
-| 3 | `PICK_S`, `W0_S`, `W1_S` | It reads the two header words of the record it chose, and checks them. |
+| 3 | `PICK_S`, `W0_S`, `W1_S` | It reads the two header words of the record it chose, and checks them. The words committed are counted when the first one arrives. |
 | 4 | `LOAD_S`, `OUT_S` | It reads a word of the frame and offers up to four bytes of it, the low byte first. It stops at `LEN`. |
 | 5 | `DONE_S` | After the last byte is taken, `TX_TAIL` moves past the record, and the firmware may use the space again. |
 

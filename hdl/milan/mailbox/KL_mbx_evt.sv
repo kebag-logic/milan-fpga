@@ -11,7 +11,8 @@
  *
  * The words that the code uses:
  *   source    what a record is about: the link, the grandmaster, a timer, the tick, a face event or a counter change.
- *   post      to write a source's record into the ring. The record says how things are at that moment.
+ *   choose    to find the source that posts next, and whether the ring has room for its record.
+ *   post      to make the chosen source's record, in the cycle after the choice, and to write it into the ring.
  *   slot      one timer. The firmware arms it with a deadline and a tag.
  *   tag       the firmware's number for one arm. It comes back in the record, so the firmware can discard an old one.
  *   epoch     CTRCHG_HOLDOFF_MS milliseconds. A descriptor's counter change is posted at most once in each.
@@ -70,10 +71,30 @@ module KL_mbx_evt
   logic [31:0]     dl_r  [NT_C];   //! the arm's deadline, in NOW_MS
   logic [SW_C-1:0] scan_r;         //! the slot whose deadline is looked at in this cycle
 
-  logic cmd_ok_w;
-  assign cmd_ok_w    = tmr_cmd_p_i && (32'(tmr_slot_i) < NT_C)
-                       && (32'(tmr_op_i) == MBX_TMR_OP_ARM_C || 32'(tmr_op_i) == MBX_TMR_OP_CANCEL_C);
-  assign tmr_bad_p_o = tmr_cmd_p_i && !cmd_ok_w;
+  logic            cmd_arms_w;   //! the operation on the command's port is an arm
+  logic [NT_C-1:0] cmd_slot_w;   //! the slot that the command arms or cancels in this cycle
+  always_comb begin : command
+    cmd_arms_w = 32'(tmr_op_i) == MBX_TMR_OP_ARM_C;
+    for (int s = 0; s < int'(NT_C); s++) begin
+      cmd_slot_w[s] = tmr_cmd_p_i && 32'(tmr_slot_i) == 32'(s)
+                      && (cmd_arms_w || 32'(tmr_op_i) == MBX_TMR_OP_CANCEL_C);
+    end
+    tmr_bad_p_o = tmr_cmd_p_i && !(32'(tmr_slot_i) < NT_C
+                                   && (cmd_arms_w || 32'(tmr_op_i) == MBX_TMR_OP_CANCEL_C));
+  end : command
+
+  // The deadline passed if it is less than 2^31 ms behind NOW_MS, modulo 2^32: the sign of the difference. A comparison
+  // of the lower 31 bits gives the borrow into that sign; its two halves side by side keep the carry chains short.
+  logic [31:0] scan_dl_w;   //! the deadline of the slot that is looked at
+  logic        above_w;     //! NOW_MS[30:16] is above the deadline's
+  logic        equal_w;     //! NOW_MS[30:16] equals the deadline's
+  logic        reached_w;   //! NOW_MS[15:0] is at or above the deadline's
+  logic        due_w;       //! that deadline passed
+  assign scan_dl_w = dl_r[scan_r];
+  assign above_w   = now_ms_i[30:16] > scan_dl_w[30:16];
+  assign equal_w   = now_ms_i[30:16] == scan_dl_w[30:16];
+  assign reached_w = now_ms_i[15:0] >= scan_dl_w[15:0];
+  assign due_w     = (above_w || (equal_w && reached_w)) ^ now_ms_i[31] ^ scan_dl_w[31];
 
   // ---- which source posts next: the first in this list that has something ----
   typedef enum logic [2:0] {SRC_LINK_S, SRC_GM_S, SRC_TIMER_S, SRC_TICK_S, SRC_AMAP_S, SRC_AVB_S, SRC_ASP_S,
@@ -112,81 +133,98 @@ module KL_mbx_evt
   logic tick_p_w;   //! a tick completes this cycle
   assign tick_p_w = tick_en_i && ms_tick_p_i && (32'(tick_div_r) + 32'd1 >= MBX_TICK_MS_C);
 
-  logic        any_w;           //! a source has something to post
-  src_t        src_w;           //! that source
-  logic [MBX_IF_W_C-1:0] src_if_w;  //! its interface
-  logic [SW_C-1:0] src_slot_w;  //! the timer's slot, if it is a timer
-  logic [PW_C-1:0] src_bit_w;   //! the counter-change pending bit posted
-  logic [15:0] used_w;   //! words posted and not released (a bad EVT_TAIL makes it exceed the ring)
-  logic [15:0] free_w;   //! words free for records: 0 while EVT_TAIL is out of range
+  logic [MBX_N_IF_C-1:0] link_has_w;   //! interfaces with a link level not yet posted
+  logic [MBX_N_IF_C-1:0] amap_has_w;   //! interfaces with live map writes not yet posted
+  logic [MBX_N_IF_C-1:0] avb_has_w;    //! interfaces with AVB_INFO changes not yet posted
+  logic [MBX_N_IF_C-1:0] asp_has_w;    //! interfaces with AS_PATH changes not yet posted
+  logic [MBX_N_IF_C-1:0] ctr_has_w;    //! interfaces with a counter change that may post in this epoch
+  logic [NP_C-1:0]       ctr_due_w [MBX_N_IF_C];   //! those counter changes
+  logic [MBX_N_IF_C-1:0] src_has_w;    //! interfaces for which the chosen source has something
+  logic                  any_w;        //! a source has something to post
+  src_t                  src_w;        //! that source
+  logic [MBX_IF_W_C-1:0] src_if_w;     //! its interface, 0 for a timer and the tick
+  logic [SW_C-1:0]       src_slot_w;   //! the slot, if it is a timer
+  logic [PW_C-1:0]       src_bit_w;    //! the pending bit, if it is a counter change
   always_comb begin : choose
-    any_w      = 1'b0;
-    src_w      = SRC_LINK_S;
+    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
+      link_has_w[i] = link_up_i[i] != posted_up_r[i];
+      amap_has_w[i] = amap_cnt_r[i] != 16'd0;
+      avb_has_w[i]  = avb_cnt_r[i] != 16'd0;
+      asp_has_w[i]  = asp_cnt_r[i] != 16'd0;
+      ctr_due_w[i]  = ctr_pend_r[i] & ~ctr_seen_r[i];
+      ctr_has_w[i]  = |ctr_due_w[i];
+    end
+    any_w     = 1'b1;
+    src_w     = SRC_LINK_S;
+    src_has_w = '0;
+    if (|link_has_w) src_has_w = link_has_w;
+    else if (|gm_pend_r) begin
+      src_w     = SRC_GM_S;
+      src_has_w = gm_pend_r;
+    end else if (|pend_r) src_w = SRC_TIMER_S;
+    else if (tick_cnt_r != 16'd0) src_w = SRC_TICK_S;
+    else if (|amap_has_w) begin
+      src_w     = SRC_AMAP_S;
+      src_has_w = amap_has_w;
+    end else if (|avb_has_w) begin
+      src_w     = SRC_AVB_S;
+      src_has_w = avb_has_w;
+    end else if (|asp_has_w) begin
+      src_w     = SRC_ASP_S;
+      src_has_w = asp_has_w;
+    end else if (|ctr_has_w) begin
+      src_w     = SRC_CTR_S;
+      src_has_w = ctr_has_w;
+    end else any_w = 1'b0;
+    // the loops run down, so the lowest interface, slot and bit stay
     src_if_w   = '0;
     src_slot_w = '0;
-    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
-      if (!any_w && link_up_i[i] != posted_up_r[i]) begin
-        any_w    = 1'b1;
-        src_w    = SRC_LINK_S;
-        src_if_w = MBX_IF_W_C'(i);
+    src_bit_w  = '0;
+    for (int i = int'(MBX_N_IF_C) - 1; i >= 0; i--) begin
+      if (src_has_w[i]) src_if_w = MBX_IF_W_C'(i);
+      for (int b = int'(NP_C) - 1; b >= 0; b--) begin
+        if (ctr_due_w[i][b]) src_bit_w = PW_C'(b);
       end
     end
-    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
-      if (!any_w && gm_pend_r[i]) begin
-        any_w    = 1'b1;
-        src_w    = SRC_GM_S;
-        src_if_w = MBX_IF_W_C'(i);
-      end
+    for (int s = int'(NT_C) - 1; s >= 0; s--) begin
+      if (pend_r[s]) src_slot_w = SW_C'(s);
     end
-    for (int s = 0; s < int'(NT_C); s++) begin
-      if (!any_w && pend_r[s]) begin
-        any_w      = 1'b1;
-        src_w      = SRC_TIMER_S;
-        src_slot_w = SW_C'(s);
-      end
-    end
-    if (!any_w && tick_cnt_r != 16'd0) begin
-      any_w = 1'b1;
-      src_w = SRC_TICK_S;
-    end
-    src_bit_w = '0;
-    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
-      if (!any_w && amap_cnt_r[i] != 16'd0) begin
-        any_w    = 1'b1;
-        src_w    = SRC_AMAP_S;
-        src_if_w = MBX_IF_W_C'(i);
-      end
-    end
-    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
-      if (!any_w && avb_cnt_r[i] != 16'd0) begin
-        any_w    = 1'b1;
-        src_w    = SRC_AVB_S;
-        src_if_w = MBX_IF_W_C'(i);
-      end
-    end
-    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
-      if (!any_w && asp_cnt_r[i] != 16'd0) begin
-        any_w    = 1'b1;
-        src_w    = SRC_ASP_S;
-        src_if_w = MBX_IF_W_C'(i);
-      end
-    end
-    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
-      for (int b = 0; b < int'(NP_C); b++) begin
-        if (!any_w && ctr_pend_r[i][b] && !ctr_seen_r[i][b]) begin
-          any_w     = 1'b1;
-          src_w     = SRC_CTR_S;
-          src_if_w  = MBX_IF_W_C'(i);
-          src_bit_w = PW_C'(b);
-        end
-      end
-    end
-    used_w = head_r - evt_tail_words_i;
-    free_w = (used_w > 16'(MBX_EVT_WORDS_C)) ? 16'd0 : 16'(MBX_EVT_WORDS_C) - used_w;
   end : choose
 
-  logic start_w;   //! the record is taken in this cycle and written in the next four
-  assign start_w = !busy_r && any_w && free_w >= 16'(MBX_EV_WORDS_C);
+  logic [15:0] used_w;   //! words posted and not released (a bad EVT_TAIL makes it exceed the ring)
+  logic        room_w;   //! the ring has room for one more record: never while EVT_TAIL is out of range
+  assign used_w = head_r - evt_tail_words_i;
+  assign room_w = used_w <= 16'(MBX_EVT_WORDS_C - MBX_EV_WORDS_C);
+
+  // ---- the choice in registers, and the post one cycle after it ----
+  logic                  chosen_r;     //! the last cycle chose a source, with room for its record
+  src_t                  src_r;        //! that source
+  logic [MBX_IF_W_C-1:0] src_if_r;     //! its interface
+  logic [SW_C-1:0]       src_slot_r;   //! its slot
+  logic [PW_C-1:0]       src_bit_r;    //! its pending bit
+  logic [15:0]           tail_r;       //! the EVT_TAIL that the room was measured with
+  logic                  gone_w;       //! a timer command or TICK_CTL.EN took back what the source had
+  logic                  start_w;      //! the record is taken in this cycle and written in the next four
+  assign gone_w  = (src_r == SRC_TIMER_S && !pend_r[src_slot_r]) || (src_r == SRC_TICK_S && tick_cnt_r == 16'd0);
+  assign start_w = chosen_r && !gone_w && tail_r == evt_tail_words_i;
+
+  always_ff @(posedge clk_i) begin : choice
+    if (!rst_n) begin
+      chosen_r   <= 1'b0;
+      src_r      <= SRC_LINK_S;
+      src_if_r   <= '0;
+      src_slot_r <= '0;
+      src_bit_r  <= '0;
+      tail_r     <= '0;
+    end else begin
+      chosen_r   <= any_w && room_w && !busy_r && !start_w;
+      src_r      <= src_w;
+      src_if_r   <= src_if_w;
+      src_slot_r <= src_slot_w;
+      src_bit_r  <= src_bit_w;
+      tail_r     <= evt_tail_words_i;
+    end
+  end : choice
 
   // ---- the record of the source that was chosen ----
   logic [31:0] w0_w;
@@ -197,40 +235,41 @@ module KL_mbx_evt
     logic [31:0] etype;
     logic [31:0] dtype;
     logic [31:0] dindex;
-    etype = (src_w == SRC_LINK_S)  ? MBX_EV_TYPE_LINK_C
-          : (src_w == SRC_GM_S)    ? MBX_EV_TYPE_GM_C
-          : (src_w == SRC_TIMER_S) ? MBX_EV_TYPE_TIMER_C
-          : (src_w == SRC_TICK_S)  ? MBX_EV_TYPE_TICK_C
-          : (src_w == SRC_AMAP_S)  ? MBX_EV_TYPE_AMAP_LIVE_WRITE_C
-          : (src_w == SRC_AVB_S)   ? MBX_EV_TYPE_AVB_INFO_CHANGED_C
-          : (src_w == SRC_ASP_S)   ? MBX_EV_TYPE_AS_PATH_CHANGED_C : MBX_EV_TYPE_COUNTERS_CHANGED_C;
+    etype = (src_r == SRC_LINK_S)  ? MBX_EV_TYPE_LINK_C
+          : (src_r == SRC_GM_S)    ? MBX_EV_TYPE_GM_C
+          : (src_r == SRC_TIMER_S) ? MBX_EV_TYPE_TIMER_C
+          : (src_r == SRC_TICK_S)  ? MBX_EV_TYPE_TICK_C
+          : (src_r == SRC_AMAP_S)  ? MBX_EV_TYPE_AMAP_LIVE_WRITE_C
+          : (src_r == SRC_AVB_S)   ? MBX_EV_TYPE_AVB_INFO_CHANGED_C
+          : (src_r == SRC_ASP_S)   ? MBX_EV_TYPE_AS_PATH_CHANGED_C : MBX_EV_TYPE_COUNTERS_CHANGED_C;
     // from the pending bit back to its descriptor; ALL has none
     dtype  = '0;
     dindex = '0;
     for (int f = 0; f < int'(MBX_CTRCHG_N_SRC_C); f++) begin
-      if (32'(src_bit_w) >= MBX_CTRCHG_FIRST_TBL_C[f]
-          && 32'(src_bit_w) < MBX_CTRCHG_FIRST_TBL_C[f] + MBX_CTRCHG_COUNT_TBL_C[f]) begin
+      if (32'(src_bit_r) >= MBX_CTRCHG_FIRST_TBL_C[f]
+          && 32'(src_bit_r) < MBX_CTRCHG_FIRST_TBL_C[f] + MBX_CTRCHG_COUNT_TBL_C[f]) begin
         dtype  = MBX_CTRCHG_TYPE_TBL_C[f];
-        dindex = 32'(src_bit_w) - MBX_CTRCHG_FIRST_TBL_C[f];
+        dindex = 32'(src_bit_r) - MBX_CTRCHG_FIRST_TBL_C[f];
       end
     end
-    w0_w = (etype << MBX_EVREC_W0_TYPE_LSB_C) | (32'(src_if_w) << MBX_EVREC_W0_IF_LSB_C)
+    w0_w = (etype << MBX_EVREC_W0_TYPE_LSB_C) | (32'(src_if_r) << MBX_EVREC_W0_IF_LSB_C)
          | (32'(seq_r) << MBX_EVREC_W0_SEQ_LSB_C);
-    unique case (src_w)
+    unique case (src_r)
       SRC_LINK_S: begin
-        w1_w = 32'(link_up_i[src_if_w]) << MBX_EV_LINK_W1_UP_LSB_C;
+        // the level that was chosen, also if the link has changed back since: that change is the next record
+        w1_w = 32'(!posted_up_r[src_if_r]) << MBX_EV_LINK_W1_UP_LSB_C;
         w2_w = '0;
         w3_w = now_ms_i << MBX_EV_LINK_W3_NOW_MS_LSB_C;
       end
       SRC_GM_S: begin
-        w1_w = gm_id_i[64*src_if_w +: 32] << MBX_EV_GM_W1_ID_LO_LSB_C;
-        w2_w = gm_id_i[64*src_if_w + 32 +: 32] << MBX_EV_GM_W2_ID_HI_LSB_C;
-        w3_w = 32'(gptp_domain_i[8*src_if_w +: 8]) << MBX_EV_GM_W3_DOMAIN_LSB_C;
+        w1_w = gm_id_i[64*src_if_r +: 32] << MBX_EV_GM_W1_ID_LO_LSB_C;
+        w2_w = gm_id_i[64*src_if_r + 32 +: 32] << MBX_EV_GM_W2_ID_HI_LSB_C;
+        w3_w = 32'(gptp_domain_i[8*src_if_r +: 8]) << MBX_EV_GM_W3_DOMAIN_LSB_C;
       end
       SRC_TIMER_S: begin
-        w1_w = (32'(tag_r[src_slot_w]) << MBX_EV_TIMER_W1_TAG_LSB_C)
-             | (32'(src_slot_w) << MBX_EV_TIMER_W1_SLOT_LSB_C);
-        w2_w = dl_r[src_slot_w] << MBX_EV_TIMER_W2_DEADLINE_MS_LSB_C;
+        w1_w = (32'(tag_r[src_slot_r]) << MBX_EV_TIMER_W1_TAG_LSB_C)
+             | (32'(src_slot_r) << MBX_EV_TIMER_W1_SLOT_LSB_C);
+        w2_w = dl_r[src_slot_r] << MBX_EV_TIMER_W2_DEADLINE_MS_LSB_C;
         w3_w = now_ms_i << MBX_EV_TIMER_W3_NOW_MS_LSB_C;
       end
       SRC_TICK_S: begin
@@ -239,24 +278,24 @@ module KL_mbx_evt
         w3_w = now_ms_i << MBX_EV_TICK_W3_NOW_MS_LSB_C;
       end
       SRC_AMAP_S: begin
-        w1_w = 32'(amap_cnt_r[src_if_w]) << MBX_EV_AMAP_LIVE_WRITE_W1_COUNT_LSB_C;
+        w1_w = 32'(amap_cnt_r[src_if_r]) << MBX_EV_AMAP_LIVE_WRITE_W1_COUNT_LSB_C;
         w2_w = '0;
         w3_w = now_ms_i << MBX_EV_AMAP_LIVE_WRITE_W3_NOW_MS_LSB_C;
       end
       SRC_AVB_S: begin
-        w1_w = 32'(avb_cnt_r[src_if_w]) << MBX_EV_AVB_INFO_CHANGED_W1_COUNT_LSB_C;
+        w1_w = 32'(avb_cnt_r[src_if_r]) << MBX_EV_AVB_INFO_CHANGED_W1_COUNT_LSB_C;
         w2_w = '0;
         w3_w = now_ms_i << MBX_EV_AVB_INFO_CHANGED_W3_NOW_MS_LSB_C;
       end
       SRC_ASP_S: begin
-        w1_w = 32'(asp_cnt_r[src_if_w]) << MBX_EV_AS_PATH_CHANGED_W1_COUNT_LSB_C;
+        w1_w = 32'(asp_cnt_r[src_if_r]) << MBX_EV_AS_PATH_CHANGED_W1_COUNT_LSB_C;
         w2_w = '0;
         w3_w = now_ms_i << MBX_EV_AS_PATH_CHANGED_W3_NOW_MS_LSB_C;
       end
       default: begin
         w1_w = mbx_place_f(dtype, MBX_EV_COUNTERS_CHANGED_W1_TYPE_LSB_C, MBX_EV_COUNTERS_CHANGED_W1_TYPE_WIDTH_C)
              | mbx_place_f(dindex, MBX_EV_COUNTERS_CHANGED_W1_INDEX_LSB_C, MBX_EV_COUNTERS_CHANGED_W1_INDEX_WIDTH_C);
-        w2_w = mbx_place_f(32'(32'(src_bit_w) == MBX_CTRCHG_ALL_BIT_C), MBX_EV_COUNTERS_CHANGED_W2_ALL_LSB_C,
+        w2_w = mbx_place_f(32'(32'(src_bit_r) == MBX_CTRCHG_ALL_BIT_C), MBX_EV_COUNTERS_CHANGED_W2_ALL_LSB_C,
                            MBX_EV_COUNTERS_CHANGED_W2_ALL_WIDTH_C);
         w3_w = now_ms_i << MBX_EV_COUNTERS_CHANGED_W3_NOW_MS_LSB_C;
       end
@@ -274,18 +313,20 @@ module KL_mbx_evt
       end
     end else begin
       scan_r <= (32'(scan_r) == NT_C - 1) ? '0 : scan_r + SW_C'(1);
-      if (armed_r[scan_r] && $signed(now_ms_i - dl_r[scan_r]) >= 0) begin
+      if (armed_r[scan_r] && due_w) begin
         armed_r[scan_r] <= 1'b0;
         pend_r[scan_r]  <= 1'b1;
       end
-      if (start_w && src_w == SRC_TIMER_S) pend_r[src_slot_w] <= 1'b0;
-      // last, so a command wins for the slot's next state; a record selected on this edge still posts, with its old tag
-      if (cmd_ok_w) begin
-        armed_r[SW_C'(tmr_slot_i)] <= (32'(tmr_op_i) == MBX_TMR_OP_ARM_C);
-        pend_r[SW_C'(tmr_slot_i)]  <= 1'b0;
-        if (32'(tmr_op_i) == MBX_TMR_OP_ARM_C) begin
-          tag_r[SW_C'(tmr_slot_i)] <= tmr_tag_i;
-          dl_r[SW_C'(tmr_slot_i)]  <= tmr_deadline_ms_i;
+      if (start_w && src_r == SRC_TIMER_S) pend_r[src_slot_r] <= 1'b0;
+      // last, so a command wins for the slot's next state; a record made on this edge still posts, with its old tag
+      for (int s = 0; s < int'(NT_C); s++) begin
+        if (cmd_slot_w[s]) begin
+          armed_r[s] <= cmd_arms_w;
+          pend_r[s]  <= 1'b0;
+          if (cmd_arms_w) begin
+            tag_r[s] <= tmr_tag_i;
+            dl_r[s]  <= tmr_deadline_ms_i;
+          end
         end
       end
     end
@@ -301,9 +342,9 @@ module KL_mbx_evt
     for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
       ctr_pend_n_w[i] = ctr_pend_r[i];
       ctr_seen_n_w[i] = ctr_roll_w ? '0 : ctr_seen_r[i];
-      if (start_w && src_w == SRC_CTR_S && src_if_w == MBX_IF_W_C'(i)) begin
-        ctr_pend_n_w[i][src_bit_w] = 1'b0;
-        ctr_seen_n_w[i][src_bit_w] = 1'b1;
+      if (start_w && src_r == SRC_CTR_S && src_if_r == MBX_IF_W_C'(i)) begin
+        ctr_pend_n_w[i][src_bit_r] = 1'b0;
+        ctr_seen_n_w[i][src_bit_r] = 1'b1;
       end
       if (ctr_chg_p_i[i])
         ctr_pend_n_w[i] = ctr_pend_n_w[i] | ctr_bit_f(ctr_chg_type_i[16*i +: 16], ctr_chg_index_i[16*i +: 16]);
@@ -332,11 +373,11 @@ module KL_mbx_evt
     end else begin
       // a pulse in the posting cycle counts toward the next record
       for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
-        if (start_w && src_w == SRC_AMAP_S && src_if_w == MBX_IF_W_C'(i)) amap_cnt_r[i] <= 16'(amap_wr_p_i[i]);
+        if (start_w && src_r == SRC_AMAP_S && src_if_r == MBX_IF_W_C'(i)) amap_cnt_r[i] <= 16'(amap_wr_p_i[i]);
         else if (amap_wr_p_i[i] && amap_cnt_r[i] != 16'hFFFF) amap_cnt_r[i] <= amap_cnt_r[i] + 16'd1;
-        if (start_w && src_w == SRC_AVB_S && src_if_w == MBX_IF_W_C'(i)) avb_cnt_r[i] <= 16'(avb_chg_p_i[i]);
+        if (start_w && src_r == SRC_AVB_S && src_if_r == MBX_IF_W_C'(i)) avb_cnt_r[i] <= 16'(avb_chg_p_i[i]);
         else if (avb_chg_p_i[i] && avb_cnt_r[i] != 16'hFFFF) avb_cnt_r[i] <= avb_cnt_r[i] + 16'd1;
-        if (start_w && src_w == SRC_ASP_S && src_if_w == MBX_IF_W_C'(i)) asp_cnt_r[i] <= 16'(asp_chg_p_i[i]);
+        if (start_w && src_r == SRC_ASP_S && src_if_r == MBX_IF_W_C'(i)) asp_cnt_r[i] <= 16'(asp_chg_p_i[i]);
         else if (asp_chg_p_i[i] && asp_cnt_r[i] != 16'hFFFF) asp_cnt_r[i] <= asp_cnt_r[i] + 16'd1;
         ctr_pend_r[i] <= ctr_pend_n_w[i];
         ctr_seen_r[i] <= ctr_seen_n_w[i];
@@ -348,15 +389,15 @@ module KL_mbx_evt
         tick_cnt_r <= '0;
       end else begin
         if (ms_tick_p_i) tick_div_r <= tick_p_w ? 8'd0 : tick_div_r + 8'd1;
-        if (start_w && src_w == SRC_TICK_S) tick_cnt_r <= 16'(tick_p_w);
+        if (start_w && src_r == SRC_TICK_S) tick_cnt_r <= 16'(tick_p_w);
         else if (tick_p_w && tick_cnt_r != 16'hFFFF) tick_cnt_r <= tick_cnt_r + 16'd1;
       end
       for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
         if (gm_change_p_i[i]) gm_pend_r[i] <= 1'b1;
-        else if (start_w && src_w == SRC_GM_S && src_if_w == MBX_IF_W_C'(i)) gm_pend_r[i] <= 1'b0;
+        else if (start_w && src_r == SRC_GM_S && src_if_r == MBX_IF_W_C'(i)) gm_pend_r[i] <= 1'b0;
       end
       if (start_w) begin
-        if (src_w == SRC_LINK_S) posted_up_r[src_if_w] <= link_up_i[src_if_w];
+        if (src_r == SRC_LINK_S) posted_up_r[src_if_r] <= !posted_up_r[src_if_r];
         rec_r[0] <= w0_w;
         rec_r[1] <= w1_w;
         rec_r[2] <= w2_w;
