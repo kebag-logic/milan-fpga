@@ -30,7 +30,10 @@
 
 module KL_mbx
   import KL_mbx_pkg::*;
-(
+#(
+  parameter int unsigned SOURCES_P = MBX_N_PUB_SOURCES_C,  //! source entries the image has: its talker streams, the clock stream included
+  parameter int unsigned SINKS_P = MBX_N_PUB_SINKS_C  //! sink entries the image has: its listener streams, the clock stream included
+) (
   input  wire                          clk_i,          //! the mailbox clock: host port and fabric side
   input  wire                          rst_n,          //! synchronous active-low reset
 
@@ -82,6 +85,16 @@ module KL_mbx
 );
 
   localparam int unsigned AW2_C = MBX_ADDR_W_C + 2;   //! byte-offset width
+
+  // ---- the entries the image has -------------------------------------------------
+  // The contract gives each table its place and its limit, the parameters how many
+  // of its entries are built: the first ones. The others are holes: they read 0,
+  // take no write, and are 0 at pub_o and face_o.
+  localparam int unsigned BOUND_PER_IF_C = (SINKS_P < MBX_N_BOUND_C) ? SINKS_P : MBX_N_BOUND_C;   //! bound-talker entries: one for each sink
+  if (SOURCES_P < 1 || SOURCES_P > MBX_N_PUB_SOURCES_C || SINKS_P < 1 || SINKS_P > MBX_N_PUB_SINKS_C) begin : g_bad_entries
+    $error("KL_mbx: %0d sources and %0d sinks are not 1 to %0d and 1 to %0d",
+           SOURCES_P, SINKS_P, MBX_N_PUB_SOURCES_C, MBX_N_PUB_SINKS_C);
+  end : g_bad_entries
 
   // ---- NOW_MS --------------------------------------------------------------
   logic [31:0] now_ms_r;
@@ -162,15 +175,15 @@ module KL_mbx
     if (in_entry == AW2_C'(MBX_BND_REG_BOUND_EN_C)) bnd_reg_w = 2'd2;
     bnd_at_w    = off_w >= AW2_C'(MBX_BND_BASE_C)
                   && (rel >> $clog2(MBX_BND_STRIDE_C)) < AW2_C'(MBX_N_IF_C)
-                  && entry < AW2_C'(MBX_N_BOUND_C)
+                  && entry < AW2_C'(BOUND_PER_IF_C)
                   && (in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_LO_C) || in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_HI_C) || in_entry == AW2_C'(MBX_BND_REG_BOUND_EN_C));
   end : bound_decode
 
   // ---- the publication block: decoded and held here, read by the datapath -----------
   // The strides are powers of two, so an offset's interface, source entry and
   // sink entry are its bit fields; a hole between the registers names none.
-  localparam int unsigned PUB_SW_C = (MBX_N_PUB_SOURCES_C > 1) ? $clog2(MBX_N_PUB_SOURCES_C) : 1;   //! source index bits
-  localparam int unsigned PUB_KW_C = (MBX_N_PUB_SINKS_C > 1) ? $clog2(MBX_N_PUB_SINKS_C) : 1;   //! sink index bits
+  localparam int unsigned PUB_SW_C = (SOURCES_P > 1) ? $clog2(SOURCES_P) : 1;   //! source index bits
+  localparam int unsigned PUB_KW_C = (SINKS_P > 1) ? $clog2(SINKS_P) : 1;   //! sink index bits
   logic                  pub_at_w;     //! the offset names a publication register
   logic                  pub_src_w;    //! a source entry's register
   logic                  pub_sink_w;   //! a sink entry's register; neither: an interface register
@@ -200,16 +213,16 @@ module KL_mbx
                : pub_src_w ? (in_srcs & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;
     pub_at_w   = off_w >= AW2_C'(MBX_PUB_BASE_C)
                  && (rel >> $clog2(MBX_PUB_STRIDE_C)) < AW2_C'(MBX_N_IF_C)
-                 && (pub_sink_w ? (entry < AW2_C'(MBX_N_PUB_SINKS_C) && (pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_LO_C) || pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_HI_C) || pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_BINDING_C)))
-                   : pub_src_w ? (src_entry < AW2_C'(MBX_N_PUB_SOURCES_C) && (pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_LO_C) || pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_HI_C)))
+                 && (pub_sink_w ? (entry < AW2_C'(SINKS_P) && (pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_LO_C) || pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_HI_C) || pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_BINDING_C)))
+                   : pub_src_w ? (src_entry < AW2_C'(SOURCES_P) && (pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_LO_C) || pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_HI_C)))
                    : (pub_reg_w == AW2_C'(MBX_PUB_REG_DA_GATE_C) || pub_reg_w == AW2_C'(MBX_PUB_REG_LICENCE_C) || pub_reg_w == AW2_C'(MBX_PUB_REG_IDLE_SLOPE_C) || pub_reg_w == AW2_C'(MBX_PUB_REG_SR_DOMAIN_C) || pub_reg_w == AW2_C'(MBX_PUB_REG_TALKER_DECL_C)));
   end : pub_decode
 
   // ---- the face block: decoded and held here, read by the datapath -------------------
   // The strides are powers of two, so an offset's interface and entry are
   // its bit fields; a hole between the registers names none.
-  localparam int unsigned FACE_SW_C = (MBX_N_PUB_SOURCES_C > 1) ? $clog2(MBX_N_PUB_SOURCES_C) : 1;   //! source index bits
-  localparam int unsigned FACE_KW_C = (MBX_N_PUB_SINKS_C > 1) ? $clog2(MBX_N_PUB_SINKS_C) : 1;   //! sink index bits
+  localparam int unsigned FACE_SW_C = (SOURCES_P > 1) ? $clog2(SOURCES_P) : 1;   //! source index bits
+  localparam int unsigned FACE_KW_C = (SINKS_P > 1) ? $clog2(SINKS_P) : 1;   //! sink index bits
   logic                  face_at_w;     //! the offset names a face register
   logic [1:0]            face_area_w;   //! 0 the interface's registers, 1 a source entry, 2 a sink entry
   logic [MBX_IF_W_C-1:0] face_if_w;     //! its interface
@@ -236,8 +249,8 @@ module KL_mbx
     face_at_w   = off_w >= AW2_C'(MBX_FACE_BASE_C)
                   && (rel >> $clog2(MBX_FACE_STRIDE_C)) < AW2_C'(MBX_N_IF_C)
                   && ((face_area_w == 2'd0 && (face_reg_w == AW2_C'(MBX_FACE_REG_F_CTRL_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_ENTITY_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_CLOCK_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_AECP_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_RESTORE_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_NVM_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_COMMIT_C) || face_reg_w == AW2_C'(MBX_FACE_REG_F_STATUS_C) || face_reg_w == AW2_C'(MBX_FACE_REG_CTR_REQ_C) || face_reg_w == AW2_C'(MBX_FACE_REG_CTR_WORD_C) || face_reg_w == AW2_C'(MBX_FACE_REG_CTR_CMD_C) || face_reg_w == AW2_C'(MBX_FACE_REG_CTR_STATUS_C) || face_reg_w == AW2_C'(MBX_FACE_REG_CTR_DATA_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_REQ_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_PAGE_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_CMD_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_STATUS_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_DATA_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_DATA_HI_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_REQ_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_BEAT_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_HI_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_HI_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_CMD_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_STATUS_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_DATA_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_DATA_HI_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_REQ_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_SEL_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_HI_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_CMD_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_STATUS_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_DATA_LO_C) || face_reg_w == AW2_C'(MBX_FACE_REG_GSI_DATA_HI_C)))
-                      || (face_area_w == 2'd1 && entry < AW2_C'(MBX_N_PUB_SOURCES_C) && (face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_PT_OFFSET_C) || face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_LO_C) || face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_HI_C) || face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_SRC_VALID_C)))
-                      || (face_area_w == 2'd2 && entry < AW2_C'(MBX_N_PUB_SINKS_C) && (face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_LO_C) || face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_HI_C) || face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_SNK_VALID_C))));
+                      || (face_area_w == 2'd1 && entry < AW2_C'(SOURCES_P) && (face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_PT_OFFSET_C) || face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_LO_C) || face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_HI_C) || face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_SRC_VALID_C)))
+                      || (face_area_w == 2'd2 && entry < AW2_C'(SINKS_P) && (face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_LO_C) || face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_HI_C) || face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_SNK_VALID_C))));
   end : face_decode
 
   // ---- the bound-talker register the registered read offset names ----------------
@@ -266,7 +279,7 @@ module KL_mbx
     if (in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_HI_C)) rd_bnd_reg_w = 2'd1;
     if (in_entry == AW2_C'(MBX_BND_REG_BOUND_EN_C)) rd_bnd_reg_w = 2'd2;
     rd_bnd_at_w    = in_block
-                  && entry < AW2_C'(MBX_N_BOUND_C)
+                  && entry < AW2_C'(BOUND_PER_IF_C)
                   && (in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_LO_C) || in_entry == AW2_C'(MBX_BND_REG_BOUND_EID_HI_C) || in_entry == AW2_C'(MBX_BND_REG_BOUND_EN_C));
   end : rd_bound_decode
 
@@ -305,8 +318,8 @@ module KL_mbx
     rd_pub_reg_w  = rd_pub_sink_w ? (in_if & AW2_C'(MBX_PUB_SINK_STRIDE_C - 1))
                : rd_pub_src_w ? (in_if & AW2_C'(MBX_PUB_SRC_STRIDE_C - 1)) : in_if;
     rd_pub_at_w   = in_block
-                 && (rd_pub_sink_w ? (entry < AW2_C'(MBX_N_PUB_SINKS_C) && (rd_pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_LO_C) || rd_pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_HI_C) || rd_pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_BINDING_C)))
-                   : rd_pub_src_w ? (src_entry < AW2_C'(MBX_N_PUB_SOURCES_C) && (rd_pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_LO_C) || rd_pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_HI_C)))
+                 && (rd_pub_sink_w ? (entry < AW2_C'(SINKS_P) && (rd_pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_LO_C) || rd_pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_HI_C) || rd_pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_BINDING_C)))
+                   : rd_pub_src_w ? (src_entry < AW2_C'(SOURCES_P) && (rd_pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_LO_C) || rd_pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_HI_C)))
                    : (rd_pub_reg_w == AW2_C'(MBX_PUB_REG_DA_GATE_C) || rd_pub_reg_w == AW2_C'(MBX_PUB_REG_LICENCE_C) || rd_pub_reg_w == AW2_C'(MBX_PUB_REG_IDLE_SLOPE_C) || rd_pub_reg_w == AW2_C'(MBX_PUB_REG_SR_DOMAIN_C) || rd_pub_reg_w == AW2_C'(MBX_PUB_REG_TALKER_DECL_C)));
   end : rd_pub_decode
 
@@ -345,8 +358,8 @@ module KL_mbx
                 : in_if;
     rd_face_at_w   = in_block
                   && ((rd_face_area_w == 2'd0 && (rd_face_reg_w == AW2_C'(MBX_FACE_REG_F_CTRL_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_F_ENTITY_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_F_CLOCK_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_F_AECP_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_F_RESTORE_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_F_NVM_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_F_COMMIT_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_F_STATUS_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_CTR_REQ_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_CTR_WORD_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_CTR_CMD_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_CTR_STATUS_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_CTR_DATA_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_REQ_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_PAGE_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_CMD_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_STATUS_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_DATA_LO_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_DATA_HI_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_REQ_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_BEAT_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_LO_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_HI_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_LO_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_HI_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_CMD_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_STATUS_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_DATA_LO_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_DATA_HI_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_GSI_REQ_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_GSI_SEL_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_LO_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_HI_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_GSI_CMD_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_GSI_STATUS_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_GSI_DATA_LO_C) || rd_face_reg_w == AW2_C'(MBX_FACE_REG_GSI_DATA_HI_C)))
-                      || (rd_face_area_w == 2'd1 && entry < AW2_C'(MBX_N_PUB_SOURCES_C) && (rd_face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_PT_OFFSET_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_LO_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_HI_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_SRC_VALID_C)))
-                      || (rd_face_area_w == 2'd2 && entry < AW2_C'(MBX_N_PUB_SINKS_C) && (rd_face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_LO_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_HI_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_SNK_VALID_C))));
+                      || (rd_face_area_w == 2'd1 && entry < AW2_C'(SOURCES_P) && (rd_face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_PT_OFFSET_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_LO_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_HI_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_SRC_VALID_C)))
+                      || (rd_face_area_w == 2'd2 && entry < AW2_C'(SINKS_P) && (rd_face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_LO_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_HI_C) || rd_face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_SNK_VALID_C))));
   end : rd_face_decode
 
   // ---- the events, one vector for each field ----------------------------------------
@@ -383,7 +396,9 @@ module KL_mbx
   logic [WR_TERMS_C-1:0] wr_hit_w;       //! the offset names register k: one-hot, none for a hole
   logic [WR_TERMS_C-1:0] wr_hit_r;       //! register k is written in this cycle
   logic                  wr_refused_r;   //! a write with a partial strobe is refused in this cycle
-  logic [31:0]           wr_data_r;      //! the word to write
+  // The word goes to every entry, and the entries lie far apart on the chip, so the
+  // tool may drive them from copies of this register.
+  (* max_fanout = 32 *) logic [31:0] wr_data_r;  //! the word to write
   logic [MBX_IF_W_C-1:0] wr_pub_if_r;    //! a publication register's interface
   logic [PUB_SW_C-1:0]   wr_pub_s_r;     //! its source entry
   logic [PUB_KW_C-1:0]   wr_pub_k_r;     //! its sink entry
@@ -491,13 +506,13 @@ module KL_mbx
   logic [15:0] face_gsi_sel_r [MBX_N_IF_C];   //! GSI_SEL per interface
   logic [31:0] face_gsi_prop_lo_r [MBX_N_IF_C];   //! GSI_PROP_LO per interface
   logic [31:0] face_gsi_prop_hi_r [MBX_N_IF_C];   //! GSI_PROP_HI per interface
-  logic [31:0] face_f_pt_offset_r [MBX_N_IF_C][MBX_N_PUB_SOURCES_C];   //! F_PT_OFFSET per source
-  logic [31:0] face_f_fmt_out_lo_r [MBX_N_IF_C][MBX_N_PUB_SOURCES_C];   //! F_FMT_OUT_LO per source
-  logic [31:0] face_f_fmt_out_hi_r [MBX_N_IF_C][MBX_N_PUB_SOURCES_C];   //! F_FMT_OUT_HI per source
-  logic [1:0] face_f_src_valid_r [MBX_N_IF_C][MBX_N_PUB_SOURCES_C];   //! F_SRC_VALID per source
-  logic [31:0] face_f_fmt_in_lo_r [MBX_N_IF_C][MBX_N_PUB_SINKS_C];   //! F_FMT_IN_LO per sink
-  logic [31:0] face_f_fmt_in_hi_r [MBX_N_IF_C][MBX_N_PUB_SINKS_C];   //! F_FMT_IN_HI per sink
-  logic [0:0] face_f_snk_valid_r [MBX_N_IF_C][MBX_N_PUB_SINKS_C];   //! F_SNK_VALID per sink
+  logic [31:0] face_f_pt_offset_r [MBX_N_IF_C][SOURCES_P];   //! F_PT_OFFSET per source
+  logic [31:0] face_f_fmt_out_lo_r [MBX_N_IF_C][SOURCES_P];   //! F_FMT_OUT_LO per source
+  logic [31:0] face_f_fmt_out_hi_r [MBX_N_IF_C][SOURCES_P];   //! F_FMT_OUT_HI per source
+  logic [1:0] face_f_src_valid_r [MBX_N_IF_C][SOURCES_P];   //! F_SRC_VALID per source
+  logic [31:0] face_f_fmt_in_lo_r [MBX_N_IF_C][SINKS_P];   //! F_FMT_IN_LO per sink
+  logic [31:0] face_f_fmt_in_hi_r [MBX_N_IF_C][SINKS_P];   //! F_FMT_IN_HI per sink
+  logic [0:0] face_f_snk_valid_r [MBX_N_IF_C][SINKS_P];   //! F_SNK_VALID per sink
   logic [MBX_N_IF_C-1:0] fw_busy_r;   //! F_STATUS.BUSY: a commit waits for its acknowledgement
   logic [MBX_N_IF_C-1:0] ctr_busy_r;   //! CTR_STATUS.BUSY
   logic [MBX_N_IF_C-1:0] ctr_done_r;   //! CTR_STATUS.DONE
@@ -557,13 +572,13 @@ module KL_mbx
         face_gsi_sel_r[i] <= '0;
         face_gsi_prop_lo_r[i] <= '0;
         face_gsi_prop_hi_r[i] <= '0;
-        for (int s = 0; s < int'(MBX_N_PUB_SOURCES_C); s++) begin
+        for (int s = 0; s < int'(SOURCES_P); s++) begin
           face_f_pt_offset_r[i][s] <= '0;
           face_f_fmt_out_lo_r[i][s] <= '0;
           face_f_fmt_out_hi_r[i][s] <= '0;
           face_f_src_valid_r[i][s] <= '0;
         end
-        for (int k = 0; k < int'(MBX_N_PUB_SINKS_C); k++) begin
+        for (int k = 0; k < int'(SINKS_P); k++) begin
           face_f_fmt_in_lo_r[i][k] <= '0;
           face_f_fmt_in_hi_r[i][k] <= '0;
           face_f_snk_valid_r[i][k] <= '0;
@@ -789,6 +804,7 @@ module KL_mbx
   end : win_gsi
 
   always_comb begin : face_out
+    face_o = '0;
     for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
       fw_send_o[i] = fw_busy_r[i];
       fw_ctrl_ready_o[i] = 1'(mbx_field_f(32'(face_f_ctrl_r[i]), MBX_F_CTRL_READY_LSB_C, MBX_F_CTRL_READY_WIDTH_C));
@@ -813,13 +829,13 @@ module KL_mbx
       face_o[i].nvm.alarm = 1'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_ALARM_LSB_C, MBX_F_NVM_ALARM_WIDTH_C));
       face_o[i].nvm.backed = 1'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_BACKED_LSB_C, MBX_F_NVM_BACKED_WIDTH_C));
       face_o[i].nvm_verdict = MBX_F_NVM_VERDICT_WIDTH_C'(mbx_field_f(32'(face_f_nvm_r[i]), MBX_F_NVM_VERDICT_LSB_C, MBX_F_NVM_VERDICT_WIDTH_C));
-      for (int e = 0; e < int'(MBX_N_PUB_SOURCES_C); e++) begin
+      for (int e = 0; e < int'(SOURCES_P); e++) begin
         face_o[i].pt_offset_ns[e] = MBX_F_PT_OFFSET_NS_WIDTH_C'(mbx_field_f(32'(face_f_pt_offset_r[i][e]), MBX_F_PT_OFFSET_NS_LSB_C, MBX_F_PT_OFFSET_NS_WIDTH_C));
         face_o[i].pt_offset_v[e] = MBX_F_SRC_VALID_PT_OFFSET_WIDTH_C'(mbx_field_f(32'(face_f_src_valid_r[i][e]), MBX_F_SRC_VALID_PT_OFFSET_LSB_C, MBX_F_SRC_VALID_PT_OFFSET_WIDTH_C));
         face_o[i].fmt_out[e] = {face_f_fmt_out_hi_r[i][e], face_f_fmt_out_lo_r[i][e]};
         face_o[i].fmt_out_v[e] = MBX_F_SRC_VALID_FMT_OUT_WIDTH_C'(mbx_field_f(32'(face_f_src_valid_r[i][e]), MBX_F_SRC_VALID_FMT_OUT_LSB_C, MBX_F_SRC_VALID_FMT_OUT_WIDTH_C));
       end
-      for (int e = 0; e < int'(MBX_N_PUB_SINKS_C); e++) begin
+      for (int e = 0; e < int'(SINKS_P); e++) begin
         face_o[i].fmt_in[e] = {face_f_fmt_in_hi_r[i][e], face_f_fmt_in_lo_r[i][e]};
         face_o[i].fmt_in_v[e] = MBX_F_SNK_VALID_FMT_IN_WIDTH_C'(mbx_field_f(32'(face_f_snk_valid_r[i][e]), MBX_F_SNK_VALID_FMT_IN_LSB_C, MBX_F_SNK_VALID_FMT_IN_WIDTH_C));
       end
@@ -941,11 +957,11 @@ module KL_mbx
   logic [31:0] pub_idle_slope_r [MBX_N_IF_C];   //! IDLE_SLOPE per interface
   logic [24:0] pub_sr_domain_r [MBX_N_IF_C];   //! SR_DOMAIN per interface
   logic [15:0] pub_talker_decl_r [MBX_N_IF_C];   //! TALKER_DECL per interface
-  logic [31:0] pub_src_sid_lo_r [MBX_N_IF_C][MBX_N_PUB_SOURCES_C];   //! SRC_SID_LO per source
-  logic [31:0] pub_src_sid_hi_r [MBX_N_IF_C][MBX_N_PUB_SOURCES_C];   //! SRC_SID_HI per source
-  logic [31:0] pub_sid_lo_r [MBX_N_IF_C][MBX_N_PUB_SINKS_C];   //! SID_LO per sink
-  logic [31:0] pub_sid_hi_r [MBX_N_IF_C][MBX_N_PUB_SINKS_C];   //! SID_HI per sink
-  logic [2:0] pub_binding_r [MBX_N_IF_C][MBX_N_PUB_SINKS_C];   //! BINDING per sink
+  logic [31:0] pub_src_sid_lo_r [MBX_N_IF_C][SOURCES_P];   //! SRC_SID_LO per source
+  logic [31:0] pub_src_sid_hi_r [MBX_N_IF_C][SOURCES_P];   //! SRC_SID_HI per source
+  logic [31:0] pub_sid_lo_r [MBX_N_IF_C][SINKS_P];   //! SID_LO per sink
+  logic [31:0] pub_sid_hi_r [MBX_N_IF_C][SINKS_P];   //! SID_HI per sink
+  logic [2:0] pub_binding_r [MBX_N_IF_C][SINKS_P];   //! BINDING per sink
 
   always_ff @(posedge clk_i) begin : pub_write
     if (!rst_n) begin
@@ -955,11 +971,11 @@ module KL_mbx
         pub_idle_slope_r[i] <= '0;
         pub_sr_domain_r[i] <= '0;
         pub_talker_decl_r[i] <= '0;
-        for (int s = 0; s < int'(MBX_N_PUB_SOURCES_C); s++) begin
+        for (int s = 0; s < int'(SOURCES_P); s++) begin
           pub_src_sid_lo_r[i][s] <= '0;
           pub_src_sid_hi_r[i][s] <= '0;
         end
-        for (int k = 0; k < int'(MBX_N_PUB_SINKS_C); k++) begin
+        for (int k = 0; k < int'(SINKS_P); k++) begin
           pub_sid_lo_r[i][k] <= '0;
           pub_sid_hi_r[i][k] <= '0;
           pub_binding_r[i][k] <= '0;
@@ -990,6 +1006,7 @@ module KL_mbx
   end : pub_write
 
   always_comb begin : pub_out
+    pub_o = '0;
     for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
       pub_o[i].da_gate = MBX_DA_GATE_OPEN_WIDTH_C'(mbx_field_f(32'(pub_da_gate_r[i]), MBX_DA_GATE_OPEN_LSB_C, MBX_DA_GATE_OPEN_WIDTH_C));
       pub_o[i].licence = MBX_LICENCE_ACTIVE_WIDTH_C'(mbx_field_f(32'(pub_licence_r[i]), MBX_LICENCE_ACTIVE_LSB_C, MBX_LICENCE_ACTIVE_WIDTH_C));
@@ -998,10 +1015,10 @@ module KL_mbx
       pub_o[i].dom_vid = MBX_SR_DOMAIN_VID_WIDTH_C'(mbx_field_f(32'(pub_sr_domain_r[i]), MBX_SR_DOMAIN_VID_LSB_C, MBX_SR_DOMAIN_VID_WIDTH_C));
       pub_o[i].dom_prio = MBX_SR_DOMAIN_PRIORITY_WIDTH_C'(mbx_field_f(32'(pub_sr_domain_r[i]), MBX_SR_DOMAIN_PRIORITY_LSB_C, MBX_SR_DOMAIN_PRIORITY_WIDTH_C));
       pub_o[i].dom_adopted = MBX_SR_DOMAIN_ADOPTED_WIDTH_C'(mbx_field_f(32'(pub_sr_domain_r[i]), MBX_SR_DOMAIN_ADOPTED_LSB_C, MBX_SR_DOMAIN_ADOPTED_WIDTH_C));
-      for (int e = 0; e < int'(MBX_N_PUB_SOURCES_C); e++) begin
+      for (int e = 0; e < int'(SOURCES_P); e++) begin
         pub_o[i].src_sid[e] = {pub_src_sid_hi_r[i][e], pub_src_sid_lo_r[i][e]};
       end
-      for (int e = 0; e < int'(MBX_N_PUB_SINKS_C); e++) begin
+      for (int e = 0; e < int'(SINKS_P); e++) begin
         pub_o[i].bound[e] = MBX_BINDING_BOUND_WIDTH_C'(mbx_field_f(32'(pub_binding_r[i][e]), MBX_BINDING_BOUND_LSB_C, MBX_BINDING_BOUND_WIDTH_C));
         pub_o[i].sid_valid[e] = MBX_BINDING_SID_VALID_WIDTH_C'(mbx_field_f(32'(pub_binding_r[i][e]), MBX_BINDING_SID_VALID_LSB_C, MBX_BINDING_SID_VALID_WIDTH_C));
         pub_o[i].started[e] = MBX_BINDING_STARTED_WIDTH_C'(mbx_field_f(32'(pub_binding_r[i][e]), MBX_BINDING_STARTED_LSB_C, MBX_BINDING_STARTED_WIDTH_C));
@@ -1515,7 +1532,7 @@ module KL_mbx
   end : interrupt
   assign irq_o = irq_r;
 
-  KL_mbx_rx u_rx (
+  KL_mbx_rx #(.BOUND_PER_IF_P(BOUND_PER_IF_C)) u_rx (
     .clk_i           (clk_i),
     .rst_n           (rst_n),
     .ms_tick_p_i     (ms_tick_p_i),

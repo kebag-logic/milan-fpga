@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: CERN-OHL-W-2.0
 """#607: generated clock objects, scoped exceptions and rejected implementation logs;
-#817: the servo reset synchronizer cut."""
+#817: the servo reset synchronizer cut; #1435: the system reset's global line."""
 
 import argparse
 import ast
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ from clock_constraints import (  # noqa: E402
     FULL_COVERAGE, add_eth_constraints, add_quasi_static_constraints,
     check_implementation_log,
 )
+from reset_line import CHECK_TCL  # noqa: E402
 
 
 def test_crg_clock_sources() -> None:
@@ -110,6 +112,48 @@ def test_generated_constraints() -> None:
         else:
             raise AssertionError("duplicate generic exception accepted")
     print("[constraints] generated namespace, optional domain, both ports, hook order and template refusal PASS")
+
+
+def reset_line_faults(verilog: str, tcl: str) -> list[str]:
+    """What keeps the system reset of a written-out build from a checked global line (#1435)."""
+    cells = re.findall(r"^(BUFG|FDPE)\b(.*?)^\);", verilog, re.M | re.S)
+    ends = [(kind, dict(re.findall(r"\.(\w+) *\((\w+)\)", body))) for kind, body in cells]
+    fed = [pins["I"] for kind, pins in ends if kind == "BUFG" and pins["O"] == "sys_rst"]
+    last = [pins["Q"] for kind, pins in ends if kind == "FDPE"]
+    faults = []
+    if len(fed) != 1 or last.count(fed[0]) != 1:
+        faults.append("no global buffer between the reset's last flip-flop and sys_rst")
+    # our commands whole, so that one inside a `catch` is not taken for it; the tool's two without their options
+    commands = [re.sub(r"^(place_design|route_design)( .*)?$", r"\1", line) for line in tcl.splitlines()]
+    steps = [f"source {{{CHECK_TCL}}}", "kl_global_lines_left", "place_design", "kl_reset_on_global_line sys_rst",
+             "route_design"]
+    if [command for command in commands if command in steps] != steps:
+        faults.append("the checks of the line are not each once in their place")
+    return faults
+
+
+def test_reset_line() -> None:
+    """The system reset of each board has its global buffer and the checks; a build without either is refused."""
+    from litex_boards.platforms import digilent_arty
+    from migen import Module
+    from milan_soc import _CRG
+    from platforms import alinx_ax7101, zynq7020_test_board
+
+    boards = {"ax7101": alinx_ax7101.Platform, "arty": digilent_arty.Platform,
+              "zynq7020_test_board": zynq7020_test_board.Platform}
+    for board, platform_of in boards.items():
+        platform = platform_of()
+        top = Module()
+        top.submodules.crg = _CRG(platform, 100_000_000, milan_clk_freq=50_000_000, board=board)
+        with tempfile.TemporaryDirectory(prefix="reset-line-") as tmp:
+            platform.build(top, build_dir=tmp, build_name="top", run=False)
+            verilog, tcl = ((Path(tmp) / name).read_text() for name in ("top.v", "top.tcl"))
+        assert not reset_line_faults(verilog, tcl), (board, reset_line_faults(verilog, tcl))
+        assert reset_line_faults(verilog.replace("(sys_rst)", "(other)"), tcl), board
+        for step in ("kl_global_lines_left", "kl_reset_on_global_line sys_rst"):
+            for instead in ("", f"catch {{{step}}}", f"# {step}", f"{step}\n{step}"):
+                assert reset_line_faults(verilog, tcl.replace(step, instead)), (board, instead)
+    print(f"[constraints] the system reset of {len(boards)} boards on a checked global line PASS")
 
 
 STUB = r'''
@@ -515,6 +559,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     test_crg_clock_sources()
     test_crg_audio_rate()
+    test_reset_line()
     test_generated_constraints()
     test_scoped_exceptions()
     test_held_word()

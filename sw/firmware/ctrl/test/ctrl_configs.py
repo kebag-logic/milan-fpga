@@ -174,6 +174,8 @@ MODULES = frozenset((
 #: The builders found by text whose compiles, if any, are none of the firmware's, each with the reason.
 OUTSIDE = {
     "tb/verilator/mbx/ci_ownership.py": "compares make dry runs and plants recipe defects; compiles nothing",
+    "tb/verilator/mbx/held_defects.py": "the held frame's planted defects (#917), which the mailbox campaign "
+                                        "(mutants.py) plants; it compiles nothing",
     "tb/verilator/milan_dp/Makefile": "delegates firmware builds to the separately captured F5 program; "
                                      "its own compiler recipes build RTL harnesses",
     "sw/litex/ctrl_memory.py": "reads linked ELF bytes and plans memory banks; it compiles nothing",

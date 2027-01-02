@@ -632,17 +632,42 @@ void mbx_model_gm_change(struct mbx_model *m, unsigned interface, uint64_t gm_id
 
 // ---- the register file ------------------------------------------------------------
 
+// The entries the image has: the contract's limit unless a host set its own.
+static unsigned sources_of(const struct mbx_model *m)
+{
+	return m->entries_set == MBX_MODEL_ENTRIES_SET ? m->sources : MBX_N_PUB_SOURCES;
+}
+
+static unsigned sinks_of(const struct mbx_model *m)
+{
+	return m->entries_set == MBX_MODEL_ENTRIES_SET ? m->sinks : MBX_N_PUB_SINKS;
+}
+
+void mbx_model_set_entries(struct mbx_model *m, unsigned sources, unsigned sinks)
+{
+	m->sources = sources < 1u ? 1u : sources > MBX_N_PUB_SOURCES ? MBX_N_PUB_SOURCES : sources;
+	m->sinks = sinks < 1u ? 1u : sinks > MBX_N_PUB_SINKS ? MBX_N_PUB_SINKS : sinks;
+	m->entries_set = MBX_MODEL_ENTRIES_SET;
+}
+
 void mbx_model_reset(struct mbx_model *m)
 {
-	// the far side is the harness's, not the fabric's: a reset keeps it, and a host's own rates
+	// the far side is the harness's, not the fabric's: a reset keeps it, a host's own rates and the
+	// image's entries
 	const struct mbx_model_far *far = m->far;
 	bool host_rates = m->rate_set == MBX_MODEL_RATE_SET;
+	bool host_entries = m->entries_set == MBX_MODEL_ENTRIES_SET;
+	unsigned sources = m->sources;
+	unsigned sinks = m->sinks;
 	uint16_t saved_burst_tokens[MBX_N_CH];
 	uint16_t saved_refill_ms[MBX_N_CH];
 	memcpy(saved_burst_tokens, m->rate_burst, sizeof saved_burst_tokens);
 	memcpy(saved_refill_ms, m->rate_refill_ms, sizeof saved_refill_ms);
 	memset(m, 0, sizeof *m);
 	m->far = far;
+	if (host_entries) {
+		mbx_model_set_entries(m, sources, sinks);
+	}
 	if (host_rates) {
 		memcpy(m->rate_burst, saved_burst_tokens, sizeof saved_burst_tokens);
 		memcpy(m->rate_refill_ms, saved_refill_ms, sizeof saved_refill_ms);
@@ -837,12 +862,13 @@ static uint32_t ones(uint32_t lsb, uint32_t width)
 }
 
 // The fields of the publication word at `rel` inside an interface's block: 0
-// for a hole, so a hole takes no write and reads 0.
-static uint32_t pub_mask(uint32_t rel)
+// for a hole, so a hole takes no write and reads 0. An entry the image does
+// not have is one.
+static uint32_t pub_mask(const struct mbx_model *m, uint32_t rel)
 {
 	if (rel >= MBX_PUB_SINK_BASE) {
 		uint32_t in = (rel - MBX_PUB_SINK_BASE) % MBX_PUB_SINK_STRIDE;
-		if ((rel - MBX_PUB_SINK_BASE) / MBX_PUB_SINK_STRIDE >= MBX_N_PUB_SINKS) {
+		if ((rel - MBX_PUB_SINK_BASE) / MBX_PUB_SINK_STRIDE >= sinks_of(m)) {
 			return 0;
 		}
 		switch (in) {
@@ -860,7 +886,7 @@ static uint32_t pub_mask(uint32_t rel)
 	}
 	if (rel >= MBX_PUB_SRC_BASE) {
 		uint32_t in = (rel - MBX_PUB_SRC_BASE) % MBX_PUB_SRC_STRIDE;
-		if ((rel - MBX_PUB_SRC_BASE) / MBX_PUB_SRC_STRIDE >= MBX_N_PUB_SOURCES) {
+		if ((rel - MBX_PUB_SRC_BASE) / MBX_PUB_SRC_STRIDE >= sources_of(m)) {
 			return 0;
 		}
 		switch (in) {
@@ -950,11 +976,11 @@ static const struct face_window face_windows[MBX_MODEL_WINDOWS] = {
 
 // The fields of a setting or request register at `rel` inside an interface's
 // block, an entry's included: 0 for a hole, an ro or wo register and an entry
-// past the last.
-static uint32_t face_mask(uint32_t rel)
+// the image does not have.
+static uint32_t face_mask(const struct mbx_model *m, uint32_t rel)
 {
 	if (rel >= MBX_FACE_SINK_BASE) {
-		if ((rel - MBX_FACE_SINK_BASE) / MBX_FACE_SINK_STRIDE >= MBX_N_PUB_SINKS) {
+		if ((rel - MBX_FACE_SINK_BASE) / MBX_FACE_SINK_STRIDE >= sinks_of(m)) {
 			return 0;
 		}
 		switch ((rel - MBX_FACE_SINK_BASE) % MBX_FACE_SINK_STRIDE) {
@@ -969,7 +995,7 @@ static uint32_t face_mask(uint32_t rel)
 		}
 	}
 	if (rel >= MBX_FACE_SOURCE_BASE) {
-		if ((rel - MBX_FACE_SOURCE_BASE) / MBX_FACE_SOURCE_STRIDE >= MBX_N_PUB_SOURCES) {
+		if ((rel - MBX_FACE_SOURCE_BASE) / MBX_FACE_SOURCE_STRIDE >= sources_of(m)) {
 			return 0;
 		}
 		switch ((rel - MBX_FACE_SOURCE_BASE) % MBX_FACE_SOURCE_STRIDE) {
@@ -1114,7 +1140,7 @@ static void face_go(struct mbx_model *m, unsigned i, unsigned w)
 static void face_write(struct mbx_model *m, unsigned i, uint32_t rel, uint32_t v)
 {
 	unsigned w = face_request_window(rel);
-	bool setting = w == MBX_MODEL_WINDOWS && face_mask(rel) != 0u;
+	bool setting = w == MBX_MODEL_WINDOWS && face_mask(m, rel) != 0u;
 	bool held = (setting || rel == MBX_FACE_REG_F_COMMIT) ? m->fw_busy[i] : false;
 	for (unsigned k = 0; k < MBX_MODEL_WINDOWS; ++k) {
 		held = held || ((w == k || rel == face_windows[k].go) && m->win[i][k].busy);
@@ -1142,7 +1168,7 @@ static void face_write(struct mbx_model *m, unsigned i, uint32_t rel, uint32_t v
 			return;
 		}
 	}
-	m->face[i][rel / 4u] = v & face_mask(rel);
+	m->face[i][rel / 4u] = v & face_mask(m, rel);
 }
 
 void mbx_model_face_view(const struct mbx_model *m, unsigned interface, struct mbx_model_face *out)
@@ -1235,8 +1261,9 @@ void mbx_model_face_event(struct mbx_model *m, unsigned interface, enum mbx_mode
 }
 
 // The bound-talker block an offset falls in: interface *i, entry *e and the
-// register's offset inside the entry; false outside it.
-static bool bound_at(uint32_t off, unsigned *i, unsigned *e, uint32_t *reg)
+// register's offset inside the entry; false outside it, and for a sink the
+// image does not have.
+static bool bound_at(const struct mbx_model *m, uint32_t off, unsigned *i, unsigned *e, uint32_t *reg)
 {
 	if (off < MBX_BND_BASE || off >= MBX_BND_BASE + MBX_BND_STRIDE * MBX_N_IF) {
 		return false;
@@ -1245,7 +1272,7 @@ static bool bound_at(uint32_t off, unsigned *i, unsigned *e, uint32_t *reg)
 	*i = rel / MBX_BND_STRIDE;
 	*e = (rel % MBX_BND_STRIDE) / MBX_BND_ENTRY_STRIDE;
 	*reg = (rel % MBX_BND_STRIDE) % MBX_BND_ENTRY_STRIDE;
-	return *e < MBX_N_BOUND;
+	return *e < MBX_N_BOUND && *e < sinks_of(m);
 }
 
 static uint32_t read_channel(const struct mbx_model *m, unsigned c, uint32_t reg)
@@ -1323,7 +1350,7 @@ uint32_t mbx_model_read(struct mbx_model *m, uint32_t byte_offset)
 	unsigned i = 0;
 	unsigned e = 0;
 	uint32_t reg = 0;
-	if (bound_at(off, &i, &e, &reg)) {
+	if (bound_at(m, off, &i, &e, &reg)) {
 		return read_bound(m, i, e, reg);
 	}
 	if (pub_at(off, &i, &reg)) {
@@ -1438,10 +1465,10 @@ void mbx_model_write(struct mbx_model *m, uint32_t byte_offset, uint32_t value, 
 	} else if (off >= MBX_IFF_BASE && off < MBX_IFF_BASE + MBX_IFF_STRIDE * MBX_N_IF) {
 		write_interface_filter(m, (off - MBX_IFF_BASE) / MBX_IFF_STRIDE, (off - MBX_IFF_BASE) % MBX_IFF_STRIDE,
 				       value);
-	} else if (bound_at(off, &i, &e, &reg)) {
+	} else if (bound_at(m, off, &i, &e, &reg)) {
 		write_bound(m, i, e, reg, value);
 	} else if (pub_at(off, &i, &reg)) {
-		m->pub[i][reg / 4u] = value & pub_mask(reg);
+		m->pub[i][reg / 4u] = value & pub_mask(m, reg);
 	} else if (face_at(off, &i, &reg)) {
 		face_write(m, i, reg, value);
 	} else if (off < MBX_REGISTER_SPACE_BYTES) {

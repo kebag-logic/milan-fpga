@@ -328,6 +328,7 @@ UNREAD = {
         "ctrl_service_budget/declaring_outputs.py", "ctrl_service_budget/poll_items.py",
         "ctrl_service_budget/save_window.py", "ctrl_service_budget/talker_notice.py"),
     "its rows are read through dynmap_mutants.py": ("milan_dp/dynmap_seam_rows.py",),
+    "its rows are read through mbx/mutants.py": ("mbx/entry_defects.py",),
     "it holds the words that twin_plants.py's plants must be refused by": ("milan_dp/twin_compare.py",),
     "it plants a rule in the Makefile of a clean tree": ("milan_dp/split_parallel.py",),
     "a test of a driver, which edits no source of a bench": (

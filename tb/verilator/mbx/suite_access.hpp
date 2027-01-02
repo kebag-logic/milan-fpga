@@ -63,7 +63,7 @@ void Suite<Bench, Check>::check_register_runs() {
         for (const FaceWord& w : face_words()) {
             each_lands = each_lands && rd(face_reg(i, w.off)) == (~face_value(i, w.off, 0x72u) & w.mask);
         }
-        for (std::uint32_t e = 0; e < MBX_N_BOUND; ++e) {
+        for (std::uint32_t e = 0; e < bound_; ++e) {
             const std::uint32_t lo = bnd_reg(i, e, MBX_BND_REG_BOUND_EID_LO);
             const std::uint32_t hi = bnd_reg(i, e, MBX_BND_REG_BOUND_EID_HI);
             const auto got = run({{true, lo, 0x5A000000u + e}, {true, hi, 0xA5000000u + e}, {false, lo}, {false, hi}});

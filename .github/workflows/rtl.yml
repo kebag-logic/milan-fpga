@@ -212,7 +212,7 @@ jobs:
     needs: full-ci-gate
     if: ${{ needs.full-ci-gate.outputs.run_full == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.shard == 29 && 60 || 45 }}
+    timeout-minutes: ${{ matrix.shard == 30 && 60 || 45 }}
     strategy:
       fail-fast: true
       max-parallel: 6
@@ -247,8 +247,9 @@ jobs:
           - 27
           - 28
           - 29
-        total:
           - 30
+        total:
+          - 31
     steps:
       - uses: actions/checkout@v4
         id: ci_step_0
@@ -406,7 +407,7 @@ jobs:
     env:
       TSN_GEN_REV: deca300c9eb4863fa13383b45ba6cb6fd0828671
   verilator-netlist-shard:
-    name: Verilator shard 3/30
+    name: Verilator shard 3/31
     needs:
       - full-ci-gate
       - yosys-tool
@@ -504,7 +505,7 @@ jobs:
       - name: Prove specialized suite ownership
         env:
           SHARD: '3'
-          SHARDS: '30'
+          SHARDS: '31'
         run: |
           set -euo pipefail
           python3 scripts/suite_shards.py --selftest
@@ -585,7 +586,7 @@ jobs:
       - name: Run this exhaustive suite shard
         run: |
           scripts/run_all_suites.sh "$RUNNER_TEMP/suite-logs" \
-            --ci-pieces --no-preflight --shard "3/30"
+            --ci-pieces --no-preflight --shard "3/31"
         id: ci_step_20
       - name: Upload this shard's suite logs
         if: ${{ always() }}
@@ -776,6 +777,7 @@ jobs:
       - union-gptp_shadow
       - union-maap
       - union-media_phase
+      - union-mbx
       - union-milan_dp
       - union-milan_dp_mclk
       - union-milan_dp_render
@@ -830,7 +832,7 @@ jobs:
         run: |
           shopt -s nullglob
           roots=("$RUNNER_TEMP"/all-suite-logs/suite-logs-*)
-          python3 scripts/ci_events.py --require-target-sha --expect 30 \
+          python3 scripts/ci_events.py --require-target-sha --expect 31 \
             --sha gate="$GATE_SHA" --sha run="$GITHUB_SHA" \
             --sha checkout="$(git rev-parse HEAD)" -- "${roots[@]}"
         id: ci_step_5
@@ -1712,6 +1714,83 @@ jobs:
           path: ${{ runner.temp }}/job-evidence.json
           if-no-files-found: error
           retention-days: 3
+  union-mbx:
+    name: Union mbx
+    needs:
+      - full-ci-gate
+      - verilator-shards
+      - verilator-netlist-shard
+    if: ${{ always() && needs.full-ci-gate.outputs.run_full == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        id: ci_step_0
+        name: Run actions/checkout@v4
+      - name: Set CPU-derived job budgets
+        run: |
+          set -euo pipefail
+          cpus="$(nproc)"
+          test "$cpus" -gt 0
+          campaign=$(( cpus < 4 ? cpus : 4 ))
+          simulations=$(( cpus < 4 ? cpus : 4 ))
+          tool_build=$(( cpus < 8 ? cpus : 8 ))
+          {
+            printf 'CI_BUILD_JOBS=%s\n' "$cpus"
+            printf 'CI_TOOL_BUILD_JOBS=%s\n' "$tool_build"
+            printf 'CI_CAMPAIGN_JOBS=%s\n' "$campaign"
+            printf 'VERILATOR_JOBS=%s\n' "$cpus"
+            printf 'SIM_JOBS=%s\n' "$simulations"
+            printf 'MAKEFLAGS=-j1 --no-print-directory\n'
+          } >> "$GITHUB_ENV"
+        id: ci_step_1
+      - name: Fetch inventory dependencies
+        run: |
+          git submodule update --init third_party/verilog-axis protocol-processor gptp-processor third_party/tsn-c-stack
+        id: ci_step_2
+      - name: Download executed case evidence
+        uses: actions/download-artifact@v4
+        with:
+          pattern: suite-logs-*
+          path: ${{ runner.temp }}/piece-logs
+        id: ci_step_3
+      - name: Require successful owners and every case exactly once
+        env:
+          CASE_NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          needs = json.loads(os.environ['CASE_NEEDS'])
+          assert all(row['result'] == 'success' for row in needs.values()), needs
+          PY
+          python3 scripts/ci_suite_pieces.py union mbx   --head "$GITHUB_SHA" --tree "$(git rev-parse 'HEAD^{tree}')"   --output "$RUNNER_TEMP/union" "$RUNNER_TEMP"/piece-logs/suite-logs-*
+        id: ci_step_4
+      - name: Upload verified suite union
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-union-mbx
+          path: ${{ runner.temp }}/union
+          if-no-files-found: error
+          retention-days: 3
+        id: ci_step_5
+      - name: Record actual job execution
+        id: ci_record
+        if: ${{ always() }}
+        env:
+          CI_STEP_RESULTS: ${{ toJSON(steps) }}
+          CI_JOB_RESULT: ${{ job.status }}
+          CI_MATRIX: ${{ toJSON(matrix) }}
+        run: |
+          python3 scripts/ci_runtime_evidence.py record --workflow .github/workflows/rtl.yml --job union-mbx --output "$RUNNER_TEMP/job-evidence.json"
+      - name: Upload actual job execution
+        id: ci_upload
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-evidence-rtl-union-mbx-${{ strategy.job-index }}-${{ github.sha }}
+          path: ${{ runner.temp }}/job-evidence.json
+          if-no-files-found: error
+          retention-days: 3
   union-milan_dp:
     name: Union milan_dp
     needs:
@@ -2041,6 +2120,7 @@ jobs:
       - union-gptp_shadow
       - union-maap
       - union-media_phase
+      - union-mbx
       - union-milan_dp
       - union-milan_dp_mclk
       - union-milan_dp_render
@@ -2126,6 +2206,7 @@ jobs:
       - union-gptp_shadow
       - union-maap
       - union-media_phase
+      - union-mbx
       - union-milan_dp
       - union-milan_dp_mclk
       - union-milan_dp_render

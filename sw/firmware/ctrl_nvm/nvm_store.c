@@ -780,7 +780,9 @@ static void nvm_blankcheck_step(void)
 	}
 }
 
-static void nvm_program_step(void)
+/* Issue the page at `pos`. Its 50 ms run from this step's time; a refused
+ * issue ends the attempt here. */
+static void nvm_page_issue(void)
 {
 	const struct nvm_flash *f = nvm.flash;
 	uint32_t n = nvm_min(NVM_FLASH_PAGE, NVM_IMG_LEN - nvm.pos);
@@ -793,6 +795,21 @@ static void nvm_program_step(void)
 	nvm.step_bytes += n;
 	nvm.op_start_us = nvm.now_us;
 	nvm.st.phase = NVM_P_PROGRAM_WAIT;
+}
+
+/* The page in flight is programmed. The next page is issued in this step, not
+ * in the next pass's, so a save does not wait a pass more for each page
+ * (#1418). After the last page the verify starts in the next step on purpose:
+ * it comes once a save, and its read-back would lengthen this step. */
+static void nvm_page_done(void)
+{
+	nvm.pos += nvm.len;
+	if (nvm.pos < NVM_IMG_LEN) {
+		nvm_page_issue();
+		return;
+	}
+	nvm.pos = 0;
+	nvm.st.phase = NVM_P_VERIFY;
 }
 
 /* The authority moves; nothing clears the abandoned-set record (DR2c). */
@@ -856,15 +873,11 @@ static void nvm_step(void)
 		nvm_blankcheck_step();
 		break;
 	case NVM_P_PROGRAM:
-		nvm_program_step();
+		nvm_page_issue();
 		break;
 	case NVM_P_PROGRAM_WAIT:
-		if (nvm_wait(NVM_US(MILAN_NVM_PROGRAM_TIMEOUT_MS), NVM_VD_PROGRAM)) {
-			nvm.pos += nvm.len;
-			nvm.st.phase = (nvm.pos < NVM_IMG_LEN) ? NVM_P_PROGRAM : NVM_P_VERIFY;
-			if (nvm.st.phase == NVM_P_VERIFY)
-				nvm.pos = 0;
-		}
+		if (nvm_wait(NVM_US(MILAN_NVM_PROGRAM_TIMEOUT_MS), NVM_VD_PROGRAM))
+			nvm_page_done();
 		break;
 	case NVM_P_VERIFY:
 		nvm_verify_step();

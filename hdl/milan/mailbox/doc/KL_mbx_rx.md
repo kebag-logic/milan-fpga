@@ -70,6 +70,8 @@ The firmware writes the identity of a talker as two words. The frame brings it a
 So an identity is stored twice: in a memory, as the host wrote it and reads it back, and in one shift register for each entry.
 A copier moves it from the memory to the shift register, one byte a cycle. The memory has one read port, and the host goes first.
 
+`KL_mbx` gives the number of entries for each interface in `BOUND_PER_IF_P`, one for each stream sink of the image. An entry that is not built matches no frame.
+
 An entry takes part in the compare only if it is enabled and its copy is complete, in every cycle from the first identity byte to the verdict.
 So a frame never matches an entry that changes while the frame is compared.
 

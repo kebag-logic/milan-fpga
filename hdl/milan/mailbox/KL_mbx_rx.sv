@@ -29,7 +29,7 @@
 
 module KL_mbx_rx
   import KL_mbx_pkg::*;
-(
+#(parameter int unsigned BOUND_PER_IF_P = MBX_N_BOUND_C) (  //! bound-talker entries per interface, one for each sink
   input  wire                               clk_i,            //! the mailbox clock
   input  wire                               rst_n,            //! synchronous active-low reset
   input  wire                               ms_tick_p_i,      //! one-cycle pulse per elapsed millisecond (token refill)
@@ -74,8 +74,7 @@ module KL_mbx_rx
   localparam int unsigned TUPLES_C        = MBX_N_CH_C * MBX_MAX_TUPLES_C;  //! match tuples, flattened
   localparam int unsigned QUEUE_DEPTH_C   = 4;                             //! word queue depth
   localparam int unsigned TERM_IDX_W_C    = $clog2(TERMS_C);               //! term index width
-  localparam int unsigned BOUND_PER_IF_C  = MBX_N_BOUND_C;                 //! bound-talker entries per interface
-  localparam int unsigned BOUND_ENTRIES_C = MBX_N_IF_C * BOUND_PER_IF_C;   //! bound-talker entries, every interface
+  localparam int unsigned BOUND_ENTRIES_C = MBX_N_IF_C * BOUND_PER_IF_P;   //! bound-talker entries, every interface
   localparam int unsigned ENTRY_IDX_W_C   = (BOUND_ENTRIES_C > 1) ? $clog2(BOUND_ENTRIES_C) : 1;  //! entry index width
   localparam int unsigned EID_WORDS_C     = 2 * BOUND_ENTRIES_C;           //! read-back memory depth: 2 words per entry
   localparam int unsigned EID_ADDR_W_C    = $clog2(EID_WORDS_C);           //! read-back memory address width
@@ -103,9 +102,9 @@ module KL_mbx_rx
   localparam int unsigned BOUND_OFFSET_C = bound_offset_f();  //! the eq_bound field's first byte
 
   // One compare serves one field, and bnd_entry_i has five bits.
-  if (!bound_offsets_agree_f() || BOUND_PER_IF_C > 32) begin : g_bad_bound
+  if (!bound_offsets_agree_f() || BOUND_PER_IF_P > 32) begin : g_bad_bound
     $error("KL_mbx_rx: the eq_bound terms read different fields, or %0d bound-talker entries exceed 32",
-           BOUND_PER_IF_C);
+           BOUND_PER_IF_P);
   end : g_bad_bound
 
   typedef enum logic [2:0] {RECV_S, FIN_S, VRD_S, HDR0_S, HDR1_S} state_t;
@@ -168,7 +167,7 @@ module KL_mbx_rx
     end
   end : own_mac
 
-  // ---- the bound-talker tables: entry e of interface i is number i * BOUND_PER_IF_C + e ----
+  // ---- the bound-talker tables: entry e of interface i is number i * BOUND_PER_IF_P + e ----
   // The host writes an identity as two words. The compare needs it as bytes, so the copier copies it.
   logic [BOUND_ENTRIES_C-1:0] bound_en_r;        //! BOUND_EN
   logic [BOUND_ENTRIES_C-1:0] eid_lo_written_r;  //! BOUND_EID_LO written since the reset (else it reads 0)
@@ -177,14 +176,14 @@ module KL_mbx_rx
   logic                       copy_busy_r;       //! the copier is copying entry copy_entry_r
   logic [ENTRY_IDX_W_C-1:0]   copy_entry_r;      //! the entry the copier copies, or looks at for an owed copy
   logic [2:0]                 copy_byte_r;       //! the copier's next step
-  logic [BOUND_PER_IF_C-1:0]  entry_match_r;     //! the interface's entry e: live since identity byte 0, equal so far
+  logic [BOUND_PER_IF_P-1:0]  entry_match_r;     //! the interface's entry e: live since identity byte 0, equal so far
 
   // what the host addresses
   logic [ENTRY_IDX_W_C-1:0] host_entry_w;          //! its entry
   logic                     host_reg_is_eid_hi_w;  //! it is BOUND_EID_HI
   logic                     host_reg_is_eid_w;     //! it is a BOUND_EID word
   logic                     host_owes_copy_w;      //! this write owes a copy: BOUND_EN set, or a word while enabled
-  assign host_entry_w         = ENTRY_IDX_W_C'(int'(bnd_if_i) * int'(BOUND_PER_IF_C) + int'(bnd_entry_i));
+  assign host_entry_w         = ENTRY_IDX_W_C'(int'(bnd_if_i) * int'(BOUND_PER_IF_P) + int'(bnd_entry_i));
   assign host_reg_is_eid_hi_w = (bnd_reg_i == 2'd1);
   assign host_reg_is_eid_w    = (bnd_reg_i != 2'd2);
   assign host_owes_copy_w     = bnd_we_i
@@ -267,14 +266,14 @@ module KL_mbx_rx
   // ---- the compare: one byte of the frame with that byte of each entry of its interface ----
   logic                      frame_has_table_w;   //! the frame's interface index has a table
   logic [MBX_IF_W_C-1:0]     table_if_w;          //! that table's interface, 0 when none
-  logic [BOUND_PER_IF_C-1:0] entry_live_w;        //! entry e of that interface is enabled and copied
-  logic [BOUND_PER_IF_C-1:0] entry_byte_equal_w;  //! entry e's identity byte identity_idx_w equals the byte taken
+  logic [BOUND_PER_IF_P-1:0] entry_live_w;        //! entry e of that interface is enabled and copied
+  logic [BOUND_PER_IF_P-1:0] entry_byte_equal_w;  //! entry e's identity byte identity_idx_w equals the byte taken
   assign {frame_has_table_w, table_if_w} = (int'(frame_if_r) < int'(MBX_N_IF_C)) ? {1'b1, frame_if_r} : '0;
   always_comb begin : bound_table
-    for (int e = 0; e < int'(BOUND_PER_IF_C); e++) begin
-      entry_live_w[e]       = frame_has_table_w && bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e]
-                              && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];
-      entry_byte_equal_w[e] = rx_data_i == entry_byte_w[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];
+    for (int e = 0; e < int'(BOUND_PER_IF_P); e++) begin
+      entry_live_w[e]       = frame_has_table_w && bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_P) + e]
+                              && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_P) + e];
+      entry_byte_equal_w[e] = rx_data_i == entry_byte_w[int'(table_if_w) * int'(BOUND_PER_IF_P) + e];
     end
   end : bound_table
 
@@ -317,7 +316,7 @@ module KL_mbx_rx
       end
       // From the first identity byte to the verdict, an entry that is not live in one cycle loses the frame. So a frame
       // never matches an identity that was written meanwhile.
-      for (int e = 0; e < int'(BOUND_PER_IF_C); e++) begin
+      for (int e = 0; e < int'(BOUND_PER_IF_P); e++) begin
         if (identity_taken_w) entry_match_r[e] <= entry_live_w[e] && entry_byte_equal_w[e]
                                                    && (frame_bytes_r == 11'(BOUND_OFFSET_C) || entry_match_r[e]);
         else entry_match_r[e] <= entry_match_r[e] && entry_live_w[e];

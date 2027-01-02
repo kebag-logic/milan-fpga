@@ -415,7 +415,7 @@ To add a campaign, give it a row in `CAMPAIGNS` there and a row here.
 | #632/#764 media phase: one planted defect per loop term, per hold condition, per detector behaviour, per interface constant, for the window cap, the CRF offset's rounding, its carry past 32 bits and its wiring, the AAF offsets stamped and read back rounded instead of as set, the blend's frame assembly, and the listener's presentation (an interface's out-lead dropped, the queue read untimed, a frame off, the late and the early rule removed), forty, each required to fail its named check, after the clean cases pass | `make -C tb/verilator/media_phase mutants MUTANT_JOBS=4` | the change's own validation, and every reviewer of a change that touches the phase path of `KL_mmcm_drp_servo.sv`, `KL_media_domain_event.sv`, `KL_media_if_latency_pkg.sv`, `KL_crf_tx.sv`'s event grid, `KL_mtt_round.sv`, `KL_aaf_capture_i2s.sv`'s pair output, `KL_render_queue.sv`, or this harness |
 | #545 servo slew: eight defects and two positive controls | `make -C tb/verilator/mmcm_servo slew-mutants` | the change's validation and reviewers whenever `KL_mmcm_drp_servo.sv`, `sim_main.cpp`, `sim_phc_step.cpp`, `slew_mutants.py` or the suite Makefile changes |
 | #833 owned-process cleanup: every published mutant of `scripts/owned_process.py`, each against the control it must fail | `python3 scripts/test_suite_cancellation.py --mutants` | the change's own validation, and every reviewer of a change that touches `scripts/owned_process.py`, its owner controls in `scripts/test_suite_cancellation.py` or `MUTANTS` in `scripts/process_test_support.py` |
-| #665 packet mailbox, the full set of 306 defects; the default suite plants 17 of them (`--quick`) | `make -C tb/verilator/mbx mutants` | Authors and reviewers changing `hdl/milan/mailbox`, the mailbox contract or this bench |
+| #665 packet mailbox, the full set of 320 defects; the default suite plants 18 of them (`--quick`) | `make -C tb/verilator/mbx mutants` | Authors and reviewers changing `hdl/milan/mailbox`, the mailbox contract or this bench |
 | #665 split placement's control path, planted defects | `make -C tb/verilator/milan_dp split-mutants` | Authors and reviewers changing the split branch of `milan_datapath.sv`, `KL_mbx_cdc.sv`, its window, `KL_ctrl_split.sv`, the control lane's frame FIFO or the split leg |
 | #867 SRP transmit path of the split build, thirty defects in the code | `make -C tb/verilator/milan_dp srptx-mutants` | Authors and reviewers changing `srp_mbx.c`, the MAAP adapter, the licence in `milan_datapath.sv`, the scenarios, `srptx_capture.py`, `srptx_evidence.py` or `srptx_grade.py`, and an lwSRP pin |
 | #867 the grader of that path, seventy-four changed recordings, with six controls inside their bounds and two off-grid ones | `make -C tb/verilator/milan_dp srptx-plants` | Authors and reviewers changing `srptx_capture.py`, `srptx_evidence.py`, `srptx_grade.py`, `srptx_plants.py` or the scenarios |
@@ -560,6 +560,10 @@ The largest regular worker was then 1091 s, 34 s inside, the next 1033 s, and al
 #884 adds the default suite `gptp_tsu`, which entered at a provisional 240 s, its `suite_timeout` arm, and needed no further worker.
 Its `make -C tb/verilator/gptp_tsu`, run cold on four pinned CPUs without ccache, took 73 s, about 103 s at the hosted factor of 1.41.
 With it the largest regular worker stays at 1091 s, the next is 1038 s, and all 29 together have 2921 s to spare.
+
+#1431 divides `mbx` into three legs and adds the thirty-first worker for them.
+In one piece it took 1498 s in hosted run 53259172274, of the 1800 s that its `suite_timeout` arm gives.
+Now the largest regular worker is 1108 s, and all 30 together have 1064 s to spare.
 
 #645's [bind round](https://github.com/kebag-logic/milan-fpga/issues/645#issuecomment-6187595500)
 added a fifth default leg, `bind`, bench lane B17's binds at INTERNAL.
@@ -759,20 +763,20 @@ preflight runs `scripts/suite_shards.py --selftest`, and so does every hosted
 worker's ownership step before its suites. That self-test refuses to start until the selector's
 `SUITE_SECONDS` (in `scripts/suite_durations.py`) names every default suite, so a change that adds a suite first
 records a provisional figure for it, by the new-suite steps in the selector's
-docstring. GitHub runs thirty isolated `--ci-pieces --shard INDEX/30`
-workers to reduce wall time. `--ci-pieces` expands nine long suites into
+docstring. GitHub runs thirty-one isolated `--ci-pieces --shard INDEX/31`
+workers to reduce wall time. `--ci-pieces` expands eleven long suites into
 driver-derived case partitions, so `milan_dp` runs as eight legs on separate
 workers, and the last worker runs media-clock leg A, `milan_dp_mclk__0`,
 alone. The workflow template's six-worker matrix is generator input only;
-`scripts/ci_gate_workflows.py` writes the thirty-worker workflow from it
+`scripts/ci_gate_workflows.py` writes the thirty-one-worker workflow from it
 ([CI workflow policy](CI_WORKFLOWS.md#exhaustive-validation)). GitHub then
 keeps `verilator-suites` as a small aggregate required check. That aggregate
 requires every divided suite's case union, compares the uploaded log names with
 the live default suite inventory, and fails on a missing, unexpected, or
 multiply-owned suite before trusting the combined tally.
-`scripts/run_all_suites.sh --ci-pieces --shard 0/30 --list` shows a worker's
+`scripts/run_all_suites.sh --ci-pieces --shard 0/31 --list` shows a worker's
 deterministic selection without building it; sharding is a scheduling detail,
-not permission to validate only one thirtieth locally.
+not permission to validate only one worker's share locally.
 
 **Case start order in a piece.** `scripts/ci_make_cases.py` runs a piece's
 cases on two workers. It starts them longest first by its `CASE_SECONDS`
@@ -1190,7 +1194,8 @@ its name. Each run also plants its defects: a port that is gone, a type twice,
 a port that nothing joins, an array in the place of one value, and a frame port
 of a wrong width. A sweep then declares each port of the join wrongly, one at a
 time: gone, turned round, of every other type, and of other sizes. The builder
-must refuse them all.
+must refuse them all. It must also refuse a mailbox whose numbers of
+source and sink entries are not those of the image's entity (#1431).
 
 `test_ctrl_memory.py` (#640 M8a) grades the split placement's firmware
 memory: [`ctrl_memory.py`](../../sw/litex/ctrl_memory.py)'s bank plan, a

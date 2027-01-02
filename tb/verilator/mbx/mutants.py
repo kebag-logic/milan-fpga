@@ -43,6 +43,8 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[2] / "scripts")]
 import access_defects  # noqa: E402
 import choice_defects  # noqa: E402
+import entry_defects  # noqa: E402
+import held_defects  # noqa: E402
 import room_defects  # noqa: E402
 import mutant_stage  # noqa: E402
 RTL = HERE.parents[2] / "hdl" / "milan" / "mailbox"
@@ -68,6 +70,7 @@ class Arm:
     host: int
     needle: str
     ifs: int = 1        # the contract's interface count the arm builds; 2 is the generator's variant
+    entries: tuple[int, int] | None = None      # the source and sink entries of the image; None is every one
 
     @property
     def source(self) -> Path:
@@ -428,7 +431,7 @@ ARMS += (
            "(frame_bytes_r == 11'(BOUND_OFFSET_C + 4) || entry_match_r[e])",
            "Q12 an entity_id differing from the entry in [63:32] only"),
     *_both("rx-bound-enable-ignored", "KL_mbx_rx.sv",
-           "entry_live_w[e]       = frame_has_table_w && bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e]\n"
+           "entry_live_w[e]       = frame_has_table_w && bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_P) + e]\n"
            "                              && ",
            "entry_live_w[e] = frame_has_table_w && ",
            "Q12 an entry with BOUND_EN clear, its identity still written"),
@@ -460,19 +463,19 @@ ARMS += (
            "assign {frame_has_table_w, table_if_w} = {1'b1, MBX_IF_W_C'(0)};",
            "Q13 on another interface, or an index with no interface, it reaches no ring"),
     *_both("rx-bound-enable-of-interface-0", "KL_mbx_rx.sv",
-           "bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e]",
+           "bound_en_r[int'(table_if_w) * int'(BOUND_PER_IF_P) + e]",
            "bound_en_r[e]",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("top-bound-write-ignores-interface", "KL_mbx.sv",
            "    bnd_if_w    = MBX_IF_W_C'(rel >> $clog2(MBX_BND_STRIDE_C));", "    bnd_if_w    = '0;",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("rx-bound-taps-of-interface-0", "KL_mbx_rx.sv",
-           "entry_byte_equal_w[e] = rx_data_i == entry_byte_w[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];",
+           "entry_byte_equal_w[e] = rx_data_i == entry_byte_w[int'(table_if_w) * int'(BOUND_PER_IF_P) + e];",
            "entry_byte_equal_w[e]   = rx_data_i == entry_byte_w[e];",
            "Q13 a talker bound on interface i passes on interface i", 2),
     *_both("rx-bound-copy-into-interface-0", "KL_mbx_rx.sv",
            "copy_shift_w[k] = copy_step_w && int'(copy_entry_r) == k;",
-           "copy_shift_w[k] = copy_step_w && int'(copy_entry_r) % int'(BOUND_PER_IF_C) == k;",
+           "copy_shift_w[k] = copy_step_w && int'(copy_entry_r) % int'(BOUND_PER_IF_P) == k;",
            "Q13 a talker bound on interface i passes on interface i", 2),
     # round 3: each identity byte against the same byte of every entry, as it
     # arrives: a wrong tap, the copier's bytes in the wrong lanes, a byte left out
@@ -508,7 +511,7 @@ ARMS += (
            "else entry_match_r[e] <= entry_match_r[e];",
            "Q18 one stalled while BOUND_EN is cleared and set again"),
     *_both("rx-bound-live-while-owed", "KL_mbx_rx.sv",
-           " && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];",
+           " && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_P) + e];",
            ";",
            "Q19 one stalled while BOUND_EN is set again alone"),
     # round 4 (R530-2-F1): the verdict reads the table of the interface the frame
@@ -524,7 +527,7 @@ ARMS += (
            "Q22 a bound talker's ENTITY_AVAILABLE with the next frame, on another index, right behind it passes alone",
            2),
     *_both("rx-bound-live-reads-interface-0-owed", "KL_mbx_rx.sv",
-           " && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_C) + e];",
+           " && !copy_owed_r[int'(table_if_w) * int'(BOUND_PER_IF_P) + e];",
            " && !copy_owed_r[e];",
            "Q23 on each interface past the first, one stalled while BOUND_EN is set again alone", 2),
     # the copier: owed by BOUND_EN set and by a word written while it is, giving
@@ -786,84 +789,28 @@ ARMS += (
 )
 
 
-#: ---- #917 (#665 ruling item 2): a frame its channel's bucket has
-#: no token for is held past RX_HEAD and committed at the next refill, not
-#: dropped; only a frame behind a held one is refused (the model's twin is
-#: model-drop-instead-of-hold in sw/firmware/ctrl/test/ctrl_mutants.py) ----
-ARMS += (
-    # the empty bucket's frame dropped, as before #917
-    Arm("rx-drop-instead-of-hold", "KL_mbx_rx.sv",
-        "      verdict_rate_drop_r <= to_open_channel_r && rule_pass_w && !does_not_fit_w\n"
-        "                             && (tokens_r[channel_r] == 8'd0) && held_r[channel_r];\n"
-        "      verdict_store_r     <= to_open_channel_r && rule_pass_w && !does_not_fit_w\n"
-        "                             && ((tokens_r[channel_r] != 8'd0) || !held_r[channel_r]);\n",
-        "      verdict_rate_drop_r <= to_open_channel_r && rule_pass_w && !does_not_fit_w && (tokens_r[channel_r]"
-        " == 8'd0);\n"
-        "      verdict_store_r     <= to_open_channel_r && rule_pass_w && !does_not_fit_w && (tokens_r[channel_r]"
-        " != 8'd0);\n",
-        0, "B0 fifty AECP commands, each sent at line rate as the one before it is delivered, are all delivered"),
-    # the frame behind a held one dropped uncounted
-    Arm("rx-hold-behind-a-held-frame", "KL_mbx_rx.sv",
-        "!does_not_fit_w\n"
-        "                             && (tokens_r[channel_r] == 8'd0) && held_r[channel_r];",
-        "!does_not_fit_w && 1'b0;",
-        0, "B1 the third, behind the held second, is dropped and counted in RATE_DROP"),
-    # the held record's commit leaves RX_HEAD where it was: it is never delivered
-    Arm("rx-held-record-never-committed", "KL_mbx_rx.sv",
-        "        end else if (commit_held_w[c]) begin\n"
-        "          head_r[c] <= write_head_r[c];\n",
-        "        end else if (commit_held_w[c]) begin\n"
-        "          head_r[c] <= head_r[c];\n",
-        0, "T0 and RX_HEAD then covers the held record"),
-    # the next frame based at RX_HEAD, not at the write head: its speculative
-    # words land on the held record's
-    Arm("rx-next-frame-over-the-held-record", "KL_mbx_rx.sv",
-        "assign drain_slot_w = write_head_r[channel_r] + 16'd2",
-        "assign drain_slot_w = head_r[channel_r] + 16'd2",
-        0, "B1 the records are the first and the second, byte for byte, in order"),
-    # the free space read from RX_HEAD only: a tail inside the held record frees space
-    Arm("rx-tail-inside-the-held-record-frees-space", "KL_mbx_rx.sv",
-        "tail_in_range_r && (frame_room_r", "(frame_room_r",
-        0, "B4 a tail ahead of RX_HEAD, inside the held record, leaves no free word"),
-    # the free space from RX_HEAD, not the write head: the frame behind a held one fits
-    # where the held record is and writes over the oldest unread record
-    *_both("rx-space-from-the-committed-head", "KL_mbx_rx.sv",
-           "+ tail_w - write_head_r[channel_r];", "+ tail_w - head_r[channel_r];",
-           "B7 with the ring holding room for one record, the held one takes it: the next frame counts in RX_DROP"),
-    # a frame the filter refuses behind a held one counted as a rate drop
-    Arm("rx-refused-behind-held-counted", "KL_mbx_rx.sv",
-        "verdict_rate_drop_r <= to_open_channel_r && rule_pass_w && !does_not_fit_w",
-        "verdict_rate_drop_r <= to_open_channel_r && !does_not_fit_w",
-        0, "B8 a frame the filter refuses behind a held one counts nowhere"),
-    # the held record's commit waits for an open channel: one held at a close is never committed
-    Arm("rx-release-gated-on-open", "KL_mbx_rx.sv",
-        "      commit_held_w[c] = refill_w[c] && held_r[c];",
-        "      commit_held_w[c]    = refill_w[c] && held_r[c] && open_i[c];",
-        0, "B9 a frame held when its channel closes is still committed at the next refill"),
-    # a refill in the header-write clock not seen: the frame held beside the token it brings
-    *_both("rx-refill-in-the-header-clock-missed", "KL_mbx_rx.sv",
-           "assign token_now_w       = (tokens_r[channel_r] != 8'd0) || refill_w[channel_r];",
-           "assign token_now_w       = (tokens_r[channel_r] != 8'd0);",
-           "B5 a refill in the clock of its second commits the frame then"),
-)
-
+#: The frame that its channel's bucket has no token for, held (#917).
+ARMS += tuple(Arm(*row) for row in held_defects.ROWS)
 #: Registers written and read as close together as an adapter allows, and across a reset (#1321).
 ARMS += tuple(Arm(*row) for row in access_defects.ROWS)
 #: The event's choice one cycle before its record, and the transmit occupancy one cycle before its check (#1417).
 ARMS += tuple(Arm(*row) for row in choice_defects.ROWS)
 #: The room in a receive ring one cycle before its words, and a register write one cycle after its request (#1424).
 ARMS += tuple(Arm(*row) for row in room_defects.ROWS)
+#: The entries that an image has, and those that it has not (#1431).
+ARMS += tuple(Arm(*row) for row in entry_defects.ROWS)
 
 #: One defect per leaf and one in the skeleton, one in the filter's tuple, one
 #: in the publication block, one in the face block, one per timing cut (#870)
 #: the held record's (#917), the merge's MRP first (#1109), the
-#: registered choice and occupancy (#1417), and the room's (#1424): the arms the suite's default target runs.
+#: registered choice and occupancy (#1417), the room's (#1424), and a missing entry (#1431): the arms the suite's
+#: default target runs.
 QUICK = ("rx-lanes-big-endian", "tx-refusal-no-flush", "evt-tick-count-lost", "top-partial-strobe-accepted",
          "rx-dst-ignored", "top-pub-sid-valid-held-high", "top-face-identify-from-cur-config",
          "top-read-mux-on-the-bus", "rx-head-published-one-cycle-early", "rx-ring-port-zeroed-by-the-decision",
          "rx-verdict-acts-unregistered", "top-read-select-overlaps-another", "rx-drop-instead-of-hold",
          "tx-commit-order-only", "evt-count-lost-in-the-choice", "tx-occupancy-of-another-channel",
-         "rx-drains-before-the-room-is-known")
+         "rx-drains-before-the-room-is-known", "top-missing-sink-writes-another")
 
 
 def recipe() -> list[str]:
@@ -882,7 +829,8 @@ def variant(copy: Path, ifs: int) -> None:
         raise ValueError(f"the {ifs}-interface variant was refused: {res.stdout}{res.stderr}")
 
 
-def build_and_run(rtl_dir: Path, work: Path, host: int, ifs: int = 1, bench: Path = HERE) -> tuple[int, str]:
+def build_and_run(rtl_dir: Path, work: Path, host: int, ifs: int = 1, bench: Path = HERE,
+                  entries: tuple[int, int] | None = None) -> tuple[int, str]:
     """Build the suite against rtl_dir through one adapter and run it; a
     variant's C++ side includes the variant's header, which rtl_dir holds.
     `bench` holds sim_main.cpp and its headers, or a planted copy of them."""
@@ -893,6 +841,9 @@ def build_and_run(rtl_dir: Path, work: Path, host: int, ifs: int = 1, bench: Pat
         if not any(include in w for w in argv):
             raise ValueError(f"the Makefile's recipe names no {include} to replace with the variant's header")
         argv = [w.replace(include, f"-I{rtl_dir}") for w in argv]
+    if entries is not None:
+        argv += [f"-GSOURCES_P={entries[0]}", f"-GSINKS_P={entries[1]}",
+                 "-CFLAGS", f"-DMBX_TB_SOURCES={entries[0]} -DMBX_TB_SINKS={entries[1]}"]
     argv += [f"-GHOST_P={host}", "--Mdir", str(work / "obj"), "-j", "4", "-CFLAGS", f"-I{HERE}",
              *[str(rtl_dir / f) for f in RTL_FILES], *CHI_FILES, "tb_mbx_top.sv", str(bench / "sim_main.cpp"),
              "-o", "Vmbx"]
@@ -943,7 +894,7 @@ def plant(arm: Arm, root: Path) -> tuple[Path, Path]:
 def run_arm(arm: Arm, root: Path) -> tuple[Arm, bool, str]:
     """One arm's verdict and its first failing line."""
     rtl, bench = plant(arm, root)
-    rc, log = build_and_run(rtl, root / arm.name, arm.host, arm.ifs, bench)
+    rc, log = build_and_run(rtl, root / arm.name, arm.host, arm.ifs, bench, arm.entries)
     fails = [ln.strip() for ln in log.splitlines() if "[FAIL]" in ln]
     caught = rc == 1 and any(arm.needle in ln for ln in fails)
     detail = fails[0] if fails else (log.strip().splitlines() or ["no output"])[-1]
@@ -978,6 +929,12 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"[{'ok' if rc == 0 else 'FAIL'}] positive control, {ifs} interface(s), host {host}: "
                           f"{verdict}")
                     bad += rc != 0
+            for entries in () if args.quick else sorted({a.entries for a in arms if a.entries}):
+                rc, log = build_and_run(RTL, root / f"control-{entries[0]}x{entries[1]}", 0, entries=entries)
+                tally = [ln for ln in log.splitlines() if "checks:" in ln]
+                print(f"[{'ok' if rc == 0 else 'FAIL'}] positive control, entries {entries}: "
+                      f"{tally[-1] if tally else log[-200:]}")
+                bad += rc != 0
         except ValueError as exc:
             print(f"REFUSED: {exc}")
             return 2

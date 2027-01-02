@@ -99,7 +99,7 @@ for shape in ("ax7101", "ax8x8"):
 PY
 ```
 
-Keep `--timing-opt`, `--floorplan` and every emitted design argument.
+Keep `--timing-opt` and every emitted design argument.
 Keep `--vivado-max-threads 32`.
 Never substitute an uninitialized firmware ROM.
 

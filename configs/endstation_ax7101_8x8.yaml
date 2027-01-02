@@ -57,7 +57,6 @@ board:
     l2_bytes: 0                      # #259 bare-metal cacheless product
     phy: gmii-1g                     # RTL8211E GMII
     gtx_tx_invert: true              # PHY samples mid-bit (GMII-TX fix)
-    floorplan: true
     flashboot: baremetal             # #259: the {bitstream, aem} manifest
     uart_baudrate: 115200
     num_queues: 5

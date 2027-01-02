@@ -170,9 +170,9 @@ def commit_ms(point: scenario.Point, records: int, pages: int) -> int:
 
     The capture starts 100 ms after the binding records' marks (#1009; DR2a's 1,000 ms for a change of
     no binding record bounds it too), then the store takes at least one step a 10 ms tick: a capture
-    step per record and one to seal, a CRC step per page, the erase and its poll, a blank check, a
-    program and its poll per page and a verify per page."""
-    steps = records + 1 + pages + 2 + pages + 2 * pages + pages
+    step per record and one to seal, a CRC step per page, the erase and its poll, a blank check per page,
+    the first page's issue, a poll per page, which issues the next one (#1418), and a verify per page."""
+    steps = records + 1 + pages + 2 + pages + 1 + pages + pages
     return OTHER_WINDOW_MS + 10 * steps + 500 + 100 * point.interfaces
 
 

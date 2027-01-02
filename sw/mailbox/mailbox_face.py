@@ -102,9 +102,9 @@ def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
     out = ["  // ---- the face block: decoded and held here, read by the datapath -------------------",
            "  // The strides are powers of two, so an offset's interface and entry are",
            "  // its bit fields; a hole between the registers names none.",
-           "  localparam int unsigned FACE_SW_C = (MBX_N_PUB_SOURCES_C > 1) ? $clog2(MBX_N_PUB_SOURCES_C) : 1;"
+           "  localparam int unsigned FACE_SW_C = (SOURCES_P > 1) ? $clog2(SOURCES_P) : 1;"
            "   //! source index bits",
-           "  localparam int unsigned FACE_KW_C = (MBX_N_PUB_SINKS_C > 1) ? $clog2(MBX_N_PUB_SINKS_C) : 1;"
+           "  localparam int unsigned FACE_KW_C = (SINKS_P > 1) ? $clog2(SINKS_P) : 1;"
            "   //! sink index bits"] if not pre else [
            "  // ---- the face register the registered read offset names -------------------------",
            "  // No base is subtracted, as in the publication block's read side.",
@@ -153,8 +153,8 @@ def decode(contract: Contract, off: str = "off_w", pre: str = "") -> list[str]:
             f"    {pre}face_at_w   = {found[0]}",
             *(f"                  && {term}" for term in found[1:]),
             f"                  && (({area} == 2'd0 && (" + regs + "))",
-            f"                      || ({area} == 2'd1 && entry < {AW}'(MBX_N_PUB_SOURCES_C) && ({srcs}))",
-            f"                      || ({area} == 2'd2 && entry < {AW}'(MBX_N_PUB_SINKS_C) && ({snks})));",
+            f"                      || ({area} == 2'd1 && entry < {AW}'(SOURCES_P) && ({srcs}))",
+            f"                      || ({area} == 2'd2 && entry < {AW}'(SINKS_P) && ({snks})));",
             f"  end : {pre}face_decode",
             ""]
 
@@ -180,10 +180,10 @@ def _storage(contract: Contract) -> list[str]:
     for r in sets + [regs[n] for w in contract.face_windows for n in w.request]:
         out.append(f"  logic [{_bits(r) - 1}:0] face_{r.name.lower()}_r [MBX_N_IF_C];   //! {r.name} per interface")
     for r in contract.face_source_registers:
-        out.append(f"  logic [{_bits(r) - 1}:0] face_{r.name.lower()}_r [MBX_N_IF_C][MBX_N_PUB_SOURCES_C];"
+        out.append(f"  logic [{_bits(r) - 1}:0] face_{r.name.lower()}_r [MBX_N_IF_C][SOURCES_P];"
                    f"   //! {r.name} per source")
     for r in contract.face_sink_registers:
-        out.append(f"  logic [{_bits(r) - 1}:0] face_{r.name.lower()}_r [MBX_N_IF_C][MBX_N_PUB_SINKS_C];"
+        out.append(f"  logic [{_bits(r) - 1}:0] face_{r.name.lower()}_r [MBX_N_IF_C][SINKS_P];"
                    f"   //! {r.name} per sink")
     out += ["  logic [MBX_N_IF_C-1:0] fw_busy_r;   //! F_STATUS.BUSY: a commit waits for its acknowledgement"]
     for w in contract.face_windows:
@@ -228,9 +228,9 @@ def _writes(contract: Contract, number: Numbers) -> list[str]:
     out = ["  always_ff @(posedge clk_i) begin : face_write", "    if (!rst_n) begin",
            "      for (int i = 0; i < int'(MBX_N_IF_C); i++) begin"]
     out += [f"        face_{r.name.lower()}_r[i] <= '0;" for r in single]
-    out.append("        for (int s = 0; s < int'(MBX_N_PUB_SOURCES_C); s++) begin")
+    out.append("        for (int s = 0; s < int'(SOURCES_P); s++) begin")
     out += [f"          face_{r.name.lower()}_r[i][s] <= '0;" for r in contract.face_source_registers]
-    out += ["        end", "        for (int k = 0; k < int'(MBX_N_PUB_SINKS_C); k++) begin"]
+    out += ["        end", "        for (int k = 0; k < int'(SINKS_P); k++) begin"]
     out += [f"          face_{r.name.lower()}_r[i][k] <= '0;" for r in contract.face_sink_registers]
     out += ["        end", "      end", "    end else if (!face_refused_w) begin"]
     for registers, kind, entry in ((single, "FACE_REG", ""),
@@ -303,7 +303,7 @@ def _windows(contract: Contract, number: Numbers) -> list[str]:
 def _outputs(contract: Contract) -> list[str]:
     """Every face output: the commit, the settings, and each window's request, per interface."""
     ready = "mbx_field_f(32'(face_f_ctrl_r[i]), MBX_F_CTRL_READY_LSB_C, MBX_F_CTRL_READY_WIDTH_C)"
-    out = ["  always_comb begin : face_out", "    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin",
+    out = ["  always_comb begin : face_out", "    face_o = '0;", "    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin",
            "      fw_send_o[i] = fw_busy_r[i];", f"      fw_ctrl_ready_o[i] = 1'({ready});"]
     out += [f"      {line}" for line in mailbox_types.assignments(contract, "mbx_face_t", "face_o[i]")]
     for w in contract.face_windows:

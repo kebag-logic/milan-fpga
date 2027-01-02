@@ -98,6 +98,7 @@ from typing import Any, NamedTuple
 # the firmware host test use, so the three cannot read the overlay apart.
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import ctrl_crossing
+from reset_line import add_reset_line_check
 from nvm_shape import binding_base, firmware_constants, layout_version
 from nvm_klj3 import split_constants
 from nvm_contract import Donor as NvmDonor, Shape as NvmShape
@@ -339,7 +340,11 @@ class _CRG(LiteXModule):
         # PTP_INCR, the /48000 media-tick Bresenhams, CBS slopes, QTICK)
         # kept assuming the request: a silent 1 %-class detune of timestamps
         # and pacing. margin=0 = exact division or a loud elaboration error.
-        pll.create_clkout(self.cd_sys, sys_clk_freq, margin=0)
+        # reset_buf: the system reset goes to every register of this clock. Over ordinary wiring that net alone was the
+        # slowest path of every image (#1435), so a global buffer behind its last flip-flop puts it on a global line.
+        # It adds no flip-flop: the reset begins and ends in the same cycle, and its path is still timed.
+        pll.create_clkout(self.cd_sys, sys_clk_freq, margin=0, reset_buf="bufg")
+        add_reset_line_check(platform, self.cd_sys)
         self.eth_bounded_clocks = [pll.clkouts[pll.nclkouts - 1].clk]
         self.eth_async_clocks = []
         platform.add_false_path_constraints(self.cd_sys.clk, pll.clkin)
@@ -612,6 +617,9 @@ class MilanNIC(LiteXModule):
         self.milan_cd = milan_cd
         #: N_STREAMS, its listener and its talker count: the window's SHAPE (#1097)
         self.num_streams = int(num_streams)
+        #: the sources and the sinks this image's mailbox holds an entry for (#1431)
+        self.mailbox_entries = entity_stream_counts(entity_gen_dir)
+        self.entity_gen_dir = entity_gen_dir
         add_milan_datapath(self, platform, axil, desc_base=desc_base,
                            resp_base=resp_base,
                            extra_ports=dict(board_ports or {}, o_o_identify=self.identify),
@@ -3547,7 +3555,7 @@ class CtrlMailbox(LiteXModule):
     def __init__(self, soc: SoCCore, sys_clk_freq: int, contract: object, dma: CtrlMailboxDma,
                  dp: object = None) -> None:
         from litex.soc.interconnect import wishbone
-        chi = ctrl_chi_form(soc, contract, dp)
+        self.form = ctrl_chi_form(soc, contract, dp)
         csr = getattr(soc, "ctrl_chi_csr", None)
         from litex.soc.interconnect.csr_eventmanager import EventManager, EventSourceLevel
         self.bus = wishbone.Interface(data_width=32, adr_width=30)
@@ -3584,7 +3592,7 @@ class CtrlMailbox(LiteXModule):
             self.specials += MultiReg(held, csr_irq)
         window = self.bus
         self.specials += Instance("KL_chi_top",
-            **{f"p_{name}": value for name, value in chi.items()},
+            **{f"p_{name}": value for name, value in self.form.items()},
             i_clk_i=ClockSignal("sys"), i_rst_n=~ResetSignal("sys"),
             i_wb_cyc_i=window.cyc, i_wb_stb_i=window.stb, i_wb_we_i=window.we,
             i_wb_adr_i=window.adr, i_wb_dat_i=window.dat_w, i_wb_sel_i=window.sel,
@@ -3602,6 +3610,7 @@ class CtrlMailbox(LiteXModule):
         if contract.interfaces != 1:
             raise ValueError(f"the split placement connects one datapath interface; the contract has "
                              f"{contract.interfaces}")
+        refuse_other_entries(self.form, dp.entity_gen_dir)
         # each ctl port leaves `ctl` as it is joined, so that one left over is seen
         ctl, milan_cd = dict(dp.ctl), dp.milan_cd
         # the frames: bytes and their last flag, each way through an async FIFO
@@ -3666,6 +3675,7 @@ class ArmWindow(LiteXModule):
         self.ms_tick = Signal()
         self.sync += If(ms_cnt == ms_div - 1, ms_cnt.eq(0), self.ms_tick.eq(1)).Else(
             ms_cnt.eq(ms_cnt + 1), self.ms_tick.eq(0))
+        self.form = arm_chi_form(sys_clk_freq, contract, dp)
         face, side, csr_irq = ctrl_mailbox_face_ports(contract), _idle_frames(contract), Signal()
         if dp is not None:
             self._split(contract, dp, face, side)
@@ -3677,7 +3687,7 @@ class ArmWindow(LiteXModule):
         self.irq = Signal()
         n_if = contract.interfaces
         self.specials += Instance("KL_chi_top",
-            **{f"p_{name}": value for name, value in arm_chi_form(sys_clk_freq, contract, dp).items()},
+            **{f"p_{name}": value for name, value in self.form.items()},
             i_clk_i=ClockSignal("sys"), i_rst_n=~ResetSignal("sys"),
             **_idle_wishbone_slave(), **_axil_slave_ports(beats), **csr.master_ports(), **_idle_mover(),
             i_csr_irq_i=csr_irq, i_ms_tick_p_i=self.ms_tick, o_irq_o=self.irq, o_reload_p_o=Signal(),
@@ -3758,12 +3768,24 @@ def arm_chi_form(sys_clk_freq: int, contract: object, dp: object = None) -> dict
 
 
 def _chi_form(bus: str, cpu: str, sys_clk_freq: int, contract: object, dp: object, mover: bool) -> dict:
-    """KL_chi_top's parameters, `bus` and `cpu` by the contract's names."""
+    """KL_chi_top's parameters, `bus` and `cpu` by the contract's names. Without a datapath the mailbox holds
+    every entry of its contract."""
     enum = {kind: {v.name: v.value for v in values} for kind, values in _chi_contract().enums.items()}
     streams = dp.num_streams if dp is not None else 0
+    sources, sinks = dp.mailbox_entries if dp is not None else (contract.pub_sources, contract.pub_sinks)
     return dict(BUS_P=enum["BUS"][bus], CPU_P=enum["CPU"][cpu],
                 CTRL_MHZ_P=int(sys_clk_freq) // 1_000_000, DMA_P=int(mover), MOVER_P=0, PHY_PINS_P=0, RELOAD_P=0,
-                STREAM_IN_P=streams, STREAM_OUT_P=streams, INTERFACES_P=contract.interfaces)
+                STREAM_IN_P=streams, STREAM_OUT_P=streams, INTERFACES_P=contract.interfaces,
+                MBX_SOURCES_P=sources, MBX_SINKS_P=sinks)
+
+
+def refuse_other_entries(form: dict, entity_gen_dir: str | None) -> None:
+    """Refuse a mailbox that has not one entry for each stream of the image's entity (#1431): a write to an entry
+    that is not there is lost, and nothing in the image would say so."""
+    given, streams = (form["MBX_SOURCES_P"], form["MBX_SINKS_P"]), entity_stream_counts(entity_gen_dir)
+    if given != streams:
+        raise ValueError(f"the mailbox has entries for {given[0]} sources and {given[1]} sinks, the image's entity "
+                         f"has {streams[0]} and {streams[1]}")
 
 
 def refuse_fabric_cpu(platform: object | None, cpu: str) -> None:
@@ -5033,6 +5055,17 @@ def _builder_out(entity_gen_dir, name):
     return str(path)
 
 
+def entity_stream_counts(entity_gen_dir: str | None) -> tuple[int, int]:
+    """The image's stream sources and sinks, each with its clock stream: how many the datapath builds.
+
+    Read from the header that milan_datapath includes, and found as its `include is: the config's own copy, or
+    the tracked one of a build without a config."""
+    header = Path(entity_gen_dir or REPO_ROOT / "hdl/common") / "gen/adp_shape_defaults.svh"
+    counts = dict(re.findall(r"^\s*localparam int (ADP_TALKER_SRC_C|ADP_LISTENER_SINK_C)\s*=\s*(\d+);",
+                             header.read_text(encoding="utf-8"), re.M))
+    return int(counts["ADP_TALKER_SRC_C"]), int(counts["ADP_LISTENER_SINK_C"])
+
+
 def _platform_shape(entity_gen_dir):
     """The config's platform shape - the authority on the DRAM reservations.
 
@@ -5462,14 +5495,6 @@ def add_vivado_switches(ap: argparse.ArgumentParser) -> None:
                     help="aggressive Vivado place/route/phys-opt directives to squeeze out "
                          "the last ns of setup slack (slower P&R; use when WNS is marginally "
                          "negative, e.g. the 100 MHz --full CBS path)")
-    ap.add_argument("--floorplan", action="store_true",
-                    help="attempt to attack the 100 MHz critical path (sys_rst, fanout ~3900, "
-                         "8.9 ns route, 0 logic levels) for a higher sys clock. NOTE: reset "
-                         "replication does NOT work here  -  Vivado protects the reset control set "
-                         "(DONT_TOUCH on the synchronizer clock), so the RTL max_fanout attr this "
-                         "sets AND the forced phys_opt both leave sys_rst at fo~3969. The real fix "
-                         "is a multicycle/false-path on the reset, not this flag; the clock itself "
-                         "is set via --sys-clk-freq.")
 
 
 def argument_parser() -> argparse.ArgumentParser:
@@ -5689,28 +5714,6 @@ def main() -> None:
                    rgmii_tx_delay=args.rgmii_tx_delay,
                    rgmii_rx_delay=args.rgmii_rx_delay,
                    uart_baudrate=args.uart_baudrate)
-    if args.floorplan:
-        # The 100 MHz critical path is the sys reset (fanout ~3900, 8.9 ns of PURE route,
-        # 0 logic levels), which also caps the clock. The obvious fix is to REPLICATE the
-        # reset into compact local copies  -  but on this design that PROVED IMPOSSIBLE: all
-        # three replication methods FAILED to fracture `sys_rst` (each left it at fo~3969,
-        # 8.9 ns route, the +0.043 ns path):
-        #   1. post-synth XDC set_property MAX_FANOUT,
-        #   2. the RTL (* max_fanout = 100 *) attribute set below (applied at synthesis), and
-        #   3. phys_opt_design -force_replication_on_nets (the -force variant, below).
-        # Root cause: Vivado protects the reset CONTROL SET because the reset synchronizer's
-        # clock carries a DONT_TOUCH  -  no lever (XDC / RTL attr / forced phys_opt) will touch
-        # it. THE WORKING FIX (this flag): declare the reset a MULTICYCLE path. `sys_rst` is
-        # async-assert / sync-deassert (AsyncResetSynchronizer) and HELD for many cycles at
-        # boot / soc_ctrl reset, so its synchronous-deassertion arc need NOT close in one cycle
-        #  -  a 1-cycle skew in reset RELEASE is harmless (all flops are still held reset for the
-        # surrounding cycles, and the deassertion is already synchronised at the source). Giving
-        # the arc 2 cycles (-setup 2 / -hold 1) lets the ~8.9 ns fanout-3969 route arrive within
-        # 20 ns, so the reset stops being a timing constraint DETERMINISTICALLY (not placer
-        # luck)  -  the same pattern LiteX already uses for the CBS slope path above. (The sys
-        # clock is raised separately via --sys-clk-freq.)
-        soc.platform.add_platform_command("set_multicycle_path 2 -setup -through [get_nets sys_rst]")
-        soc.platform.add_platform_command("set_multicycle_path 1 -hold  -through [get_nets sys_rst]")
     builder = Builder(soc, **builder_argdict(args))
     # The split placement builds no BIOS, so the shipping firmware has nothing to link into.
     if args.software_profile == "baremetal" and not args.ctrl_mailbox:

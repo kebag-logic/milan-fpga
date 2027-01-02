@@ -46,7 +46,6 @@ board:
     l2_bytes: 0      # cacheless RV32I bare-metal core; no L1/L2/MMU
     phy: gmii-1g
     gtx_tx_invert: true
-    floorplan: true
     flashboot: baremetal
     uart_baudrate: 115200
     num_queues: 5
