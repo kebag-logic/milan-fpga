@@ -24,6 +24,9 @@ from mailbox_model import FACE_COMMIT, FACE_STATUS, Contract, ContractError, Reg
 
 AW = "AW2_C"
 
+#: The bit of wr_hit_r of each register that a write acts on, by kind and name (mailbox_write.py).
+Numbers = dict[tuple[str, str], int]
+
 
 def _bits(reg: Register) -> int:
     """The register's width up to its highest field bit: what storage of it keeps."""
@@ -162,11 +165,11 @@ def _hit(area: int, reg: str, kind: str = "REG", pre: str = "") -> str:
             f"{AW}'(MBX_FACE_{kind}_{reg}_C)")
 
 
-def block(contract: Contract) -> list[str]:
+def block(contract: Contract, number: Numbers) -> list[str]:
     """The face block's storage, its writes and their refusals, the commit, the
     windows' requests, answers and timeouts, and the outputs."""
-    return (_storage(contract) + _refusal(contract) + _writes(contract) + _commit() + _windows(contract)
-            + _outputs(contract))
+    return (_storage(contract) + _refusal(contract, number) + _writes(contract, number) + _commit(number)
+            + _windows(contract, number) + _outputs(contract))
 
 
 def _storage(contract: Contract) -> list[str]:
@@ -194,56 +197,54 @@ def _storage(contract: Contract) -> list[str]:
     return out
 
 
-def _refusal(contract: Contract) -> list[str]:
+def written(contract: Contract) -> list[tuple[str, str, str]]:
+    """The registers that a write acts on, each as (kind, name, select on the write side's decode). Those that a
+    commit holds come first, then those that each window holds, each of these groups in a row."""
+    return ([("FACE_REG", name, _hit(0, name)) for name in (*(r.name for r in settings(contract)), FACE_COMMIT)]
+            + [("FACE_SRC_REG", r.name, _hit(1, r.name, "SRC_REG")) for r in contract.face_source_registers]
+            + [("FACE_SNK_REG", r.name, _hit(2, r.name, "SNK_REG")) for r in contract.face_sink_registers]
+            + [("FACE_REG", name, _hit(0, name)) for w in contract.face_windows for name in (*w.request, w.go)])
+
+
+def _refusal(contract: Contract, number: Numbers) -> list[str]:
     """The refusals: a write that would move a held value."""
-    sets = settings(contract)
-    held_f = [_hit(0, r.name) for r in sets] + [_hit(0, FACE_COMMIT)]
-    held_f += [_hit(1, r.name, "SRC_REG") for r in contract.face_source_registers]
-    held_f += [_hit(2, r.name, "SNK_REG") for r in contract.face_sink_registers]
+    names = [(kind, name) for kind, name, _ in written(contract)]
+    windows = [len(w.request) + 1 for w in contract.face_windows]   # the registers each of them holds
     out = ["", "  logic face_refused_w;   //! a write that would move a held value, refused and counted",
-            "  always_comb begin : face_refusal",
-            "    face_refused_w = 1'b0;",
-            "    if (wr_w && fw_busy_r[face_if_w] && (" + "\n        || ".join(f"({h})" for h in held_f) + "))",
-            "      face_refused_w = 1'b1;"]
-    for w in contract.face_windows:
-        terms = "\n        || ".join(f"({_hit(0, n)})" for n in (*w.request, w.go))
-        out += [f"    if (wr_w && {w.name.lower()}_busy_r[face_if_w] && ({terms}))", "      face_refused_w = 1'b1;"]
+            "  always_comb begin : face_refusal", "    face_refused_w = 1'b0;"]
+    at = 0
+    for busy, held in zip(("fw", *(w.name.lower() for w in contract.face_windows)),
+                          (len(names) - sum(windows), *windows)):
+        low, high = number[names[at]], number[names[at + held - 1]]
+        out.append(f"    if ({busy}_busy_r[wr_face_if_r] && |wr_hit_r[{high}:{low}]) face_refused_w = 1'b1;")
+        at += held
     return out + ["  end : face_refusal", ""]
 
 
-def _writes(contract: Contract) -> list[str]:
+def _writes(contract: Contract, number: Numbers) -> list[str]:
     """The writes: each register takes its own fields, unless the write is refused."""
     regs = {r.name: r for r in contract.face_registers}
-    sets = settings(contract)
+    single = settings(contract) + [regs[n] for w in contract.face_windows for n in w.request]
     out = ["  always_ff @(posedge clk_i) begin : face_write", "    if (!rst_n) begin",
            "      for (int i = 0; i < int'(MBX_N_IF_C); i++) begin"]
-    out += [f"        face_{r.name.lower()}_r[i] <= '0;" for r in sets]
-    out += [f"        face_{regs[n].name.lower()}_r[i] <= '0;" for w in contract.face_windows for n in w.request]
+    out += [f"        face_{r.name.lower()}_r[i] <= '0;" for r in single]
     out.append("        for (int s = 0; s < int'(MBX_N_PUB_SOURCES_C); s++) begin")
     out += [f"          face_{r.name.lower()}_r[i][s] <= '0;" for r in contract.face_source_registers]
     out += ["        end", "        for (int k = 0; k < int'(MBX_N_PUB_SINKS_C); k++) begin"]
     out += [f"          face_{r.name.lower()}_r[i][k] <= '0;" for r in contract.face_sink_registers]
-    out += ["        end", "      end", "    end else if (wr_w && face_at_w && !face_refused_w) begin"]
-    for r in sets:
-        out += [f"      if ({_hit(0, r.name)})",
-                f"        face_{r.name.lower()}_r[face_if_w] <= {_bits(r)}'(host_wdata_i & ({_mask(r)}));"]
-    for w in contract.face_windows:
-        for n in w.request:
-            r = regs[n]
-            out += [f"      if ({_hit(0, n)})",
-                    f"        face_{n.lower()}_r[face_if_w] <= {_bits(r)}'(host_wdata_i & ({_mask(r)}));"]
-    for r in contract.face_source_registers:
-        out += [f"      if ({_hit(1, r.name, 'SRC_REG')})",
-                f"        face_{r.name.lower()}_r[face_if_w][face_s_w] <= {_bits(r)}'(host_wdata_i & ({_mask(r)}));"]
-    for r in contract.face_sink_registers:
-        out += [f"      if ({_hit(2, r.name, 'SNK_REG')})",
-                f"        face_{r.name.lower()}_r[face_if_w][face_k_w] <= {_bits(r)}'(host_wdata_i & ({_mask(r)}));"]
+    out += ["        end", "      end", "    end else if (!face_refused_w) begin"]
+    for registers, kind, entry in ((single, "FACE_REG", ""),
+                                   (contract.face_source_registers, "FACE_SRC_REG", "[wr_face_s_r]"),
+                                   (contract.face_sink_registers, "FACE_SNK_REG", "[wr_face_k_r]")):
+        for r in registers:
+            out += [f"      if (wr_hit_r[{number[kind, r.name]}])",
+                    f"        face_{r.name.lower()}_r[wr_face_if_r]{entry} <= {_bits(r)}'(wr_data_r & ({_mask(r)}));"]
     return out + ["    end", "  end : face_write", ""]
 
 
-def _commit() -> list[str]:
+def _commit(number: Numbers) -> list[str]:
     """The commit: GO raises fw_send_o until the acknowledgement."""
-    go = f"mbx_field_f(host_wdata_i, MBX_{FACE_COMMIT}_GO_LSB_C, MBX_{FACE_COMMIT}_GO_WIDTH_C) != 0"
+    go = f"mbx_field_f(wr_data_r, MBX_{FACE_COMMIT}_GO_LSB_C, MBX_{FACE_COMMIT}_GO_WIDTH_C) != 0"
     return ["  // the commit: GO raises fw_send_o until the acknowledgement; an acknowledgement",
             "  // with no commit waiting is not one",
             "  always_ff @(posedge clk_i) begin : face_commit",
@@ -252,18 +253,18 @@ def _commit() -> list[str]:
             "      for (int i = 0; i < int'(MBX_N_IF_C); i++) begin",
             "        if (fw_ack_p_i[i]) fw_busy_r[i] <= 1'b0;",
             "      end",
-            f"      if (wr_w && !face_refused_w && {_hit(0, FACE_COMMIT)} && {go})",
-            "        fw_busy_r[face_if_w] <= 1'b1;",
+            f"      if (wr_hit_r[{number['FACE_REG', FACE_COMMIT]}] && !face_refused_w && {go})",
+            "        fw_busy_r[wr_face_if_r] <= 1'b1;",
             "    end",
             "  end : face_commit", ""]
 
 
-def _windows(contract: Contract) -> list[str]:
+def _windows(contract: Contract, number: Numbers) -> list[str]:
     """Each window: GO opens a request under the next tag, its answer or its timeout closes it."""
     out = []
     for w in contract.face_windows:
         lw, tag = w.name.lower(), f"MBX_{w.status}_TAG_WIDTH_C"
-        wgo = f"mbx_field_f(host_wdata_i, MBX_{w.go}_GO_LSB_C, MBX_{w.go}_GO_WIDTH_C) != 0"
+        wgo = f"mbx_field_f(wr_data_r, MBX_{w.go}_GO_LSB_C, MBX_{w.go}_GO_WIDTH_C) != 0"
         out += [f"  // the {w.name} window: GO opens a request under the next tag; the answer that",
                 "  // carries that tag closes it, any other answer is discarded, and the timeout",
                 "  // closes it unanswered",
@@ -287,12 +288,12 @@ def _windows(contract: Contract) -> list[str]:
                 f"          {lw}_wait_r[i] <= {lw}_wait_r[i] + 16'd1;",
                 "        end",
                 "      end",
-                f"      if (wr_w && !face_refused_w && {_hit(0, w.go)} && {wgo}) begin",
-                f"        {lw}_busy_r[face_if_w] <= 1'b1;",
-                f"        {lw}_done_r[face_if_w] <= 1'b0;",
-                f"        {lw}_tmo_r[face_if_w]  <= 1'b0;",
-                f"        {lw}_tag_r[face_if_w]  <= {lw}_tag_r[face_if_w] + {tag}'(1);",
-                f"        {lw}_wait_r[face_if_w] <= '0;",
+                f"      if (wr_hit_r[{number['FACE_REG', w.go]}] && !face_refused_w && {wgo}) begin",
+                f"        {lw}_busy_r[wr_face_if_r] <= 1'b1;",
+                f"        {lw}_done_r[wr_face_if_r] <= 1'b0;",
+                f"        {lw}_tmo_r[wr_face_if_r]  <= 1'b0;",
+                f"        {lw}_tag_r[wr_face_if_r]  <= {lw}_tag_r[wr_face_if_r] + {tag}'(1);",
+                f"        {lw}_wait_r[wr_face_if_r] <= '0;",
                 "      end",
                 "    end",
                 f"  end : win_{lw}", ""]

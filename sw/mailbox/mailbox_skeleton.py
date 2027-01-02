@@ -32,6 +32,7 @@ from dataclasses import dataclass
 
 import mailbox_face as face
 import mailbox_types
+import mailbox_write
 from mailbox_bases import by_difference, check_block_base, check_table_base, find_interface, in_table
 from mailbox_emit import GENERATOR, SOURCE
 from mailbox_model import Contract, ContractError, Register
@@ -401,16 +402,14 @@ def _pub_block(contract: Contract) -> list[str]:
     out.append("        end")
     out.append("        for (int k = 0; k < int'(MBX_N_PUB_SINKS_C); k++) begin")
     out += [f"          pub_{r.name.lower()}_r[i][k] <= '0;" for r in contract.pub_sink_registers]
-    out += ["        end", "      end", "    end else if (wr_w && pub_at_w) begin"]
-    for r in contract.pub_registers:
-        out.append(f"      if (!pub_src_w && !pub_sink_w && pub_reg_w == {AW}'(MBX_PUB_REG_{r.name}_C))")
-        out.append(f"        pub_{r.name.lower()}_r[pub_if_w] <= {_bits(r)}'(host_wdata_i & ({_mask(r)}));")
-    for r in contract.pub_source_registers:
-        out.append(f"      if (pub_src_w && pub_reg_w == {AW}'(MBX_PUB_SRC_REG_{r.name}_C))")
-        out.append(f"        pub_{r.name.lower()}_r[pub_if_w][pub_s_w] <= {_bits(r)}'(host_wdata_i & ({_mask(r)}));")
-    for r in contract.pub_sink_registers:
-        out.append(f"      if (pub_sink_w && pub_reg_w == {AW}'(MBX_PUB_SINK_REG_{r.name}_C))")
-        out.append(f"        pub_{r.name.lower()}_r[pub_if_w][pub_k_w] <= {_bits(r)}'(host_wdata_i & ({_mask(r)}));")
+    out += ["        end", "      end", "    end else begin"]
+    number = mailbox_write.numbers(contract)
+    for registers, kind, entry in ((contract.pub_registers, "PUB_REG", ""),
+                                   (contract.pub_source_registers, "PUB_SRC_REG", "[wr_pub_s_r]"),
+                                   (contract.pub_sink_registers, "PUB_SINK_REG", "[wr_pub_k_r]")):
+        for r in registers:
+            out.append(f"      if (wr_hit_r[{number[kind, r.name]}])")
+            out.append(f"        pub_{r.name.lower()}_r[wr_pub_if_r]{entry} <= {_bits(r)}'(wr_data_r & ({_mask(r)}));")
     out += ["    end", "  end : pub_write", "",
             "  always_comb begin : pub_out",
             "    for (int i = 0; i < int'(MBX_N_IF_C); i++) begin"]
@@ -420,6 +419,7 @@ def _pub_block(contract: Contract) -> list[str]:
 
 def _storage(contract: Contract) -> list[str]:
     """Declarations of every register the host writes, and the sticky state."""
+    number = mailbox_write.numbers(contract)
     out = ["  // ---- what the host writes -----------------------------------------------------"]
     for reg in contract.registers:
         if reg.access == "rw":
@@ -442,13 +442,14 @@ def _storage(contract: Contract) -> list[str]:
     ]
     for reg in contract.registers:
         if reg.access == "wo":
-            out.append(f"  assign {reg.name.lower()}_p_w = wr_w && (off_w == {AW}'(MBX_REG_{reg.name}_C));")
+            out.append(f"  assign {reg.name.lower()}_p_w = wr_hit_r[{number['REG', reg.name]}];")
     out.append("")
     return out
 
 
 def _write_block(contract: Contract) -> list[str]:
     """The always_ff that applies host writes, the sticky error and the snapshots."""
+    number = mailbox_write.numbers(contract)
     rw = [r for r in contract.registers if r.access == "rw"]
     ch_rw = [r for r in contract.ch_registers if r.access == "rw"]
     iff_rw = [r for r in contract.iff_registers if r.access == "rw"]
@@ -462,20 +463,18 @@ def _write_block(contract: Contract) -> list[str]:
     out += [f"        {r.name.lower()}_r[i] <= '0;" for r in iff_rw]
     out += ["      end", "    end else begin"]
     for r in rw:
-        out.append(f"      if (wr_w && off_w == {AW}'(MBX_REG_{r.name}_C))"
-                   f" {r.name.lower()}_r <= host_wdata_i & ({_mask(r)});")
+        out.append(f"      if (wr_hit_r[{number['REG', r.name]}]) {r.name.lower()}_r <= wr_data_r & ({_mask(r)});")
     out.append("      for (int c = 0; c < int'(MBX_N_CH_C); c++) begin")
     for r in ch_rw:
-        out.append(f"        if (wr_w && off_w == {AW}'(MBX_CH_BASE_C + c * MBX_CH_STRIDE_C + MBX_CH_REG_{r.name}_C))")
-        out.append(f"          {r.name.lower()}_r[c] <= 16'(host_wdata_i & ({_mask(r)}));")
+        out.append(f"        if (wr_hit_r[{number['CH_REG', r.name]} + c]) {r.name.lower()}_r[c] <= 16'(wr_data_r & ({_mask(r)}));")
     out += ["      end",
             "      // a refusal or a drop sets ERR; a write of 1 clears it; a set wins",
-            "      if (rx_err_p_w || tx_err_p_w || tmr_bad_p_w || refused_w || face_refused_w) err_r <= 1'b1;"]
+            "      if (rx_err_p_w || tx_err_p_w || tmr_bad_p_w || wr_refused_r || face_refused_w) err_r <= 1'b1;"]
     for (reg, fld), sig in STICKY.items():
-        out.append(f"      else if (wr_w && off_w == {AW}'(MBX_REG_{reg}_C)")
-        out.append(f"               && mbx_field_f(host_wdata_i, MBX_{reg}_{fld}_LSB_C, MBX_{reg}_{fld}_WIDTH_C) != 0)")
+        out.append(f"      else if (wr_hit_r[{number['REG', reg]}]"
+                   f" && mbx_field_f(wr_data_r, MBX_{reg}_{fld}_LSB_C, MBX_{reg}_{fld}_WIDTH_C) != 0)")
         out.append(f"        {sig} <= 1'b0;")
-    out += ["      if ((refused_w || tmr_bad_p_w || face_refused_w) && bus_err_r != 16'hFFFF) "
+    out += ["      if ((wr_refused_r || tmr_bad_p_w || face_refused_w) && bus_err_r != 16'hFFFF) "
             "bus_err_r <= bus_err_r + 16'd1;",
             "      for (int i = 0; i < int'(MBX_N_IF_C); i++) begin",
             "        // taken the cycle the read multiplexer samples GM_LO, so the two halves are one identity",
@@ -484,9 +483,8 @@ def _write_block(contract: Contract) -> list[str]:
             "          domain_snap_r[i] <= evt_i[i].gptp_domain;",
             "        end"]
     for r in iff_rw:
-        at = f"MBX_IFF_BASE_C + i * MBX_IFF_STRIDE_C + MBX_IFF_REG_{r.name}_C"
-        out.append(f"        if (wr_w && off_w == {AW}'({at}))")
-        out.append(f"          {r.name.lower()}_r[i] <= {_bits(r)}'(host_wdata_i & ({_mask(r)}));")
+        out.append(f"        if (wr_hit_r[{number['IFF_REG', r.name]} + i])"
+                   f" {r.name.lower()}_r[i] <= {_bits(r)}'(wr_data_r & ({_mask(r)}));")
     out += ["      end", "    end", "  end : host_write", ""]
     return out
 
@@ -891,9 +889,9 @@ def _leaves(contract: Contract) -> list[str]:
         "    .now_ms_i          (now_ms_r),",
         "    .tick_en_i         (tick_ctl_r[MBX_TICK_CTL_EN_LSB_C]),",
         "    .tmr_cmd_p_i       (tmr_cmd_p_w),",
-        "    .tmr_slot_i        (8'(mbx_field_f(host_wdata_i, MBX_TMR_CMD_SLOT_LSB_C, MBX_TMR_CMD_SLOT_WIDTH_C))),",
-        "    .tmr_tag_i         (16'(mbx_field_f(host_wdata_i, MBX_TMR_CMD_TAG_LSB_C, MBX_TMR_CMD_TAG_WIDTH_C))),",
-        "    .tmr_op_i          (2'(mbx_field_f(host_wdata_i, MBX_TMR_CMD_OP_LSB_C, MBX_TMR_CMD_OP_WIDTH_C))),",
+        "    .tmr_slot_i        (8'(mbx_field_f(wr_data_r, MBX_TMR_CMD_SLOT_LSB_C, MBX_TMR_CMD_SLOT_WIDTH_C))),",
+        "    .tmr_tag_i         (16'(mbx_field_f(wr_data_r, MBX_TMR_CMD_TAG_LSB_C, MBX_TMR_CMD_TAG_WIDTH_C))),",
+        "    .tmr_op_i          (2'(mbx_field_f(wr_data_r, MBX_TMR_CMD_OP_LSB_C, MBX_TMR_CMD_OP_WIDTH_C))),",
         "    .tmr_deadline_ms_i (tmr_deadline_r),",
         "    .tmr_bad_p_o       (tmr_bad_p_w),",
         *face.event_connections(contract),
@@ -926,7 +924,7 @@ def emit_sv_top(contract: Contract) -> str:
     lines = (_banner() + _ports() + _pub_ports() + face.ports(contract) + _core() + _bound_decode(contract)
              + _pub_decode(contract) + face.decode(contract) + _bound_decode(contract, *READ)
              + _pub_decode(contract, *READ) + face.decode(contract, *READ) + face.events(contract)
-             + face.block(contract) + _storage(contract)
+             + mailbox_write.block(contract) + face.block(contract, mailbox_write.numbers(contract)) + _storage(contract)
              + _write_block(contract) + _pub_block(contract) + _read_block(contract) + _ring_block(contract)
              + _mux_block(contract) + _leaves(contract))
     return "\n".join(lines)
