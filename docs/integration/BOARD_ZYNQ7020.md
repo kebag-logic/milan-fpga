@@ -226,8 +226,8 @@ It does so through the [control host interface](../reference/CHI_CONTRACT.md), a
 The interface's interrupt is the ARM's interrupt 61, a level, active high.
 There is no processor in the fabric.
 
-**State:** this image is simulated only.
-It has no timing result, and no board has run it.
+**State:** Vivado builds both images of [section 7](#7-standard-image-and-test-image), and they meet their timing.
+No board has run them.
 
 It takes the entity files of any configuration with one stream each way, like the image above.
 There is no configuration of this board's own yet.
