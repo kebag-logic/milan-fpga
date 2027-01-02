@@ -13,7 +13,7 @@ It builds the datapath three times, with the parameters that the exported image 
 - **test**: the image with the measuring tools.
 
 Each gets the boot values and the same 24 frames, 12 with a pause between them and 12 without.
-They go to the station, to another station, to everybody and to seven multicast addresses.
+They go to the station, to two other stations, to everybody and to six multicast addresses.
 Some have the mark of a wrong FCS.
 One is a stream's frame, so the datapath probes have something to count.
 
@@ -43,7 +43,10 @@ The [night list](../../../docs/testing/TESTING.md) runs the second one.
 
 A fragment of 8 octets or less is the one thing that the two treat differently.
 The filter drops it; without the filter it goes on, as in every build without one.
-[`pp_shadow`](../pp_shadow/README.md) shows that the control path drops it then.
+Both readers of the control traffic drop a frame that ends in its first beat.
+They are [`KL_ctrl_split`](../../../hdl/milan/KL_ctrl_split.sv) and
+[`KL_gptp_shadow`](../../../hdl/ieee8021as/gptp_plane/KL_gptp_shadow.sv).
+This simulation does not send such a frame.
 
 It does not look at the loopback lane, the third measuring tool.
 [`test_milan_arm_image.py`](../../../sw/litex/test_milan_arm_image.py) checks that only the test image has it.
