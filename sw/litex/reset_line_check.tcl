@@ -14,7 +14,10 @@
 # One cycle for every register. A timing exception on the reset lets registers leave it in different cycles: one image
 # had such an exception, two cycles, for as long as the reset was slow. So no path through NET may have an exception,
 # and no register that NET resets may be without a timed path, which is what a false path leaves behind. Both are asked
-# for setup and for hold.
+# for setup and for hold. Not covered is a false path to a load of NET that is not a register's R or S pin: a LUT
+# input, or the reset of a block RAM.
+#
+# For 7-series chips only: BUFGCTRL is the name of their sites for global buffers, and another family has other names.
 #
 # A check that does not hold is a Tcl error, which ends the batch run: no routing and no bitstream. An empty answer
 # never passes. reset_line_selftest.py runs this file in tclsh, with the tool's queries replaced.
@@ -23,8 +26,11 @@
 proc kl_global_lines_left {} {
     set lines [llength [get_sites BUFGCTRL_*]]
     set buffers [llength [get_cells -hierarchical -filter {REF_NAME =~ BUFG*}]]
-    if {$lines == 0 || $buffers == 0} {
-        error "RESET-LINE ERROR: found $lines global lines and $buffers global buffers, so nothing was checked"
+    if {$lines == 0} {
+        error "RESET-LINE ERROR: the chip has no site named BUFGCTRL, so its global lines cannot be counted"
+    }
+    if {$buffers == 0} {
+        error "RESET-LINE ERROR: the design has no global buffer, not even for a clock, so it was not read right"
     }
     if {$buffers > $lines} {
         error "RESET-LINE FAIL: the design has $buffers global buffers and the chip $lines global lines"

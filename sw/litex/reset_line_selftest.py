@@ -7,6 +7,9 @@ tclsh runs the real file. The tool's queries are replaced by ones that answer fr
 and its buffer, two registers that it resets, their timing paths, and the numbers of buffers and of global lines. Each
 fault changes one answer, and must stop the run with its own message. Then each rule is taken out of the file, and the
 fault that it is for must no longer be found: so no other rule hides a missing one.
+
+The replaced queries do not look at what they are asked. That the real ones ask for the right pins, sites and paths is
+proven only by the runs in the tool.
 """
 
 from pathlib import Path
@@ -43,12 +46,15 @@ proc get_property {name object} {
 #: Each fault: the answers that differ, the words that the error must have, and the rule that finds it (its condition).
 FAULTS = {
     "more buffers than lines": ({"buffers": "33"}, "33 global buffers and the chip 32", "$buffers > $lines"),
-    "no line found": ({"lines": "0"}, "nothing was checked", "$lines == 0 || $buffers == 0"),
-    "no buffer found": ({"buffers": "0"}, "nothing was checked", "$lines == 0 || $buffers == 0"),
+    "no line found": ({"lines": "0"}, "no site named BUFGCTRL", "$lines == 0"),
+    "no buffer found": ({"buffers": "0"}, "no global buffer, not even for a clock", "$buffers == 0"),
     "no such net": ({"nets": ""}, "0 nets are named sys_rst", "[llength $net] != 1"),
+    "two nets of that name": ({"nets": "sys_rst a/sys_rst"}, "2 nets are named sys_rst", "[llength $net] != 1"),
     "no driver": ({"drivers": ""}, "0 drivers", "[llength $driver] != 1"),
     "two drivers": ({"drivers": "line/O other/Q"}, "2 drivers", "[llength $driver] != 1"),
     "a flip-flop drives it": ({"kind": "FDPE"}, "(FDPE), not by a global buffer", "![string match BUFG* $kind]"),
+    "a buffer of another kind drives it": ({"kind": "BUFH"}, "(BUFH), not by a global buffer",
+                                           "![string match BUFG* $kind]"),
     "the buffer has no place": ({"place": ""}, "not on a global line", "![string match BUFGCTRL_* $place]"),
     "it resets nothing": ({"registers": ""}, "resets no register", "[llength $registers] == 0"),
     "two cycles for setup": ({"excepted_max": "b/S"}, "exception for setup, MultiCycle Path, at b/S",
