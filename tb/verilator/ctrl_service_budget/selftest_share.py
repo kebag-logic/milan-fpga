@@ -211,9 +211,9 @@ def phase_opening(g: scenario.Group, waits: int) -> tuple[list[str], list[str]]:
 def save_checks() -> list[Check]:
     """A save in a composed window: each flash phase at eight tick phases, after the save's own event."""
     p = scenario.Point('8x8', 'endstation_ax7101_8x8', 2, 1, 2, 8, 8)
-    # a step a pass (#920): a read-back's pass about 1 ms, a page's issue and wait 2 ms, the verify 2 ms after the
-    # last of the container's 52 pages
-    want = {'blank': (['flash erase 1'], 1), 'program': (['flash program 1'], 2),
+    # a step a pass (#920), about 1 ms: a read-back's, or a page's wait and the next one's issue (#1418); the verify
+    # 2 ms after the last of the container's 52 pages
+    want = {'blank': (['flash erase 1'], 1), 'program': (['flash program 1'], 1),
             'verify': (['flash program 52', f'cycles {2 * scenario.MS}'], 1)}
     seen: dict[str, list] = {}
     windows = save_window.windows(p, 13_256)
@@ -381,25 +381,25 @@ def phase_checks() -> list[Check]:
         except grade.Refusal:
             return False
         return True
-    # a step a pass (#920): pages 2 ms apart, read-backs 1 ms apart; a flooded save's pages 60 ms apart
+    # a step a pass (#920): pages 2 ms apart, read-backs 1 ms apart; a flooded save's pages 30 ms apart (#1418)
     verify = [10, 11, 12, 13, 14, 15]
     first = synthetic_save(ms, [3, 5, 7], verify, erase=1)
     another = synthetic_save(ms, [3, 5, 7, 11], verify, erase=1)
     later = synthetic_save(ms, [3, 5, 7], verify, erase=1)
     later = (later[0] + [(20 * ms, grade.FLASH_ERASE, SLOT + 0x10000, 0),
                          (22 * ms, grade.FLASH_PROGRAM, SLOT + 0x10000, 256)], later[1], later[2])
-    flooded = synthetic_save(ms, [3, 63, 123], [150, 180, 210, 240, 270, 300], erase=1)
+    flooded = synthetic_save(ms, [3, 33, 63], [90, 120, 150, 180, 210, 240], erase=1)
     cases = [('blank', 2, first, True), ('blank', 0.5, first, False), ('blank', 4, first, False),
              ('program', 4, first, True), ('program', 6.5, first, True), ('program', 2, first, False),
              ('program', 10.5, first, False), ('verify', 10.5, first, True), ('verify', 6, first, False),
              ('verify', 10.5, another, False), ('verify', 10.5, later, True), ('verify', 14.5, first, True),
-             ('verify', 15.8, first, False), ('program', 60, flooded, True), ('program', 124, flooded, True),
-             ('program', 126, flooded, False)]
+             ('verify', 15.8, first, False), ('program', 30, flooded, True), ('program', 64, flooded, True),
+             ('program', 66, flooded, False)]
     got = [opens(*case[:3]) for case in cases]
     want = [case[3] for case in cases]
     return [("a save's window is refused unless it opens inside its flash phase of the first save: the blank check "
              "between the erase and the first page, the program phase within 2 ms of a page or before a later one, "
-             "as a flooded save's pages 60 ms apart, the verify 2 ms or more after its last page with no later page "
+             "as a flooded save's pages 30 ms apart, the verify 2 ms or more after its last page with no later page "
              "and before its read-backs have read back every programmed byte", got == want, str(got))]
 
 
@@ -413,13 +413,13 @@ def bound_checks() -> list[Check]:
              "programs", save_window.rec_hdr() == 10, str(save_window.rec_hdr())),
             ("a save's stated worst case is its 1,000 ms first-dirty window, then each of its steps at most three "
              "ticks after the one before (THE STEP's age limit, two centiseconds, plus one), and 10 ms: for a SET_NAME "
-             "of the entity, which marks its two names, 12,110 ms at 8x8/2if (370 steps of a 13,256-byte container) "
-             "and 4,070 ms at 1x1 (102 of 3,336 bytes)", got == (2, 2, 370, 12_110, 102, 4_070), str(got)),
+             "of the entity, which marks its two names, 10,580 ms at 8x8/2if (319 steps of a 13,256-byte container) "
+             "and 3,680 ms at 1x1 (89 of 3,336 bytes)", got == (2, 2, 319, 10_580, 89, 3_680), str(got)),
             ("a change marked while a save is in flight, after its capture took the change's first record, waits for "
              "the rest of that save, its steps less two, then its own, which starts at the first idle step after it "
-             "with no window (#920): for a SET_NAME of the entity beside another's save, 22,150 ms at 8x8/2if (368 "
-             "and 370 steps), 6,070 ms at 1x1 (100 and 102), and a 768-byte container's 1,570 ms (25 and 27), shorter "
-             "than its window and its save", flight == (22_150, 6_070, 1_570), str(flight))]
+             "with no window (#920): for a SET_NAME of the entity beside another's save, 19,090 ms at 8x8/2if (317 "
+             "and 319 steps), 5,290 ms at 1x1 (87 and 89), and a 768-byte container's 1,450 ms (23 and 25), shorter "
+             "than its window and its save", flight == (19_090, 5_290, 1_450), str(flight))]
 
 
 def save_time_checks(sys_hz: int, cpu_hz: int) -> list[Check]:
@@ -475,8 +475,8 @@ def second_time_checks(sys_hz: int, cpu_hz: int) -> list[Check]:
         """The second change's grade, marked at second_ms, the two saves erasing at 1,200 and 2,000 ms."""
         ops, runs, _ = synthetic_save(ms, [1300, 1500, 1700], [1210, 1220, 1230, 1240, 1250, 1260,
                                                                1800, 1810, 1820, 1830, 1840, 1850], erase=1200)
-        ops2, runs2, _ = synthetic_save(ms, [2100, 2300, 2500], [2010, 2020, 2030, 2040, 2050, 2060,
-                                                                 2600, 2610, 2620, 2630, 2640, 2650], erase=2000)
+        ops2, runs2, _ = synthetic_save(ms, [2100, 2300, 2450], [2010, 2020, 2030, 2040, 2050, 2060,
+                                                                 2480, 2490, 2500, 2510, 2520, 2530], erase=2000)
         moved = 0x10000
         lines = ['MARK 0 save.change', f'MARK {second_ms * ms} save.second',
                  *(f'FLASHOP {c} {op} {a:06x} {n}' for c, op, a, n in ops),
@@ -497,7 +497,7 @@ def second_time_checks(sys_hz: int, cpu_hz: int) -> list[Check]:
     got = ((marked['ms'], marked['bound_ms'], marked['within'], marked['flight']), refused(900), refused(1300))
     return [("a change marked while a save is in flight is timed from its mark to durable in the next save, against "
              "the bound with that save in flight, and refused when marked inside the first change's first-dirty "
-             "window or after the save in flight erased its slot", got == ((1550.7, 1_570, True, 2), True, True),
+             "window or after the save in flight erased its slot", got == ((1430.7, 1_450, True, 2), True, True),
              str(got))]
 
 

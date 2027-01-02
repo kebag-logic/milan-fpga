@@ -259,7 +259,7 @@ so a mark costs the same in any pass. Each
 | seal | decide (DR2b, DR2c below); then the header at the next sequence, then 256 bytes of CRC-32 per step |
 | erase | start the erase of the next block the container spans, in the slot that is NOT authoritative |
 | erase wait, blank check | poll once; then read back 128 bytes per step, all `0xFF` |
-| program, program wait | one page, in ascending order: the header page first, the trailer last |
+| program, program wait | issue the first page; then poll once, and when the page has ended issue the next one in the same step (#1418): ascending order, the header page first, the trailer last |
 | verify | read back 128 bytes per step and compare with the stage |
 | held | nothing, until reset: a slot is UNREAD (Boot, item 9) |
 
@@ -297,10 +297,13 @@ Over every pass of every group the budget harness runs, at both points and in
 both arms, with and without the drafts, the longest step is 96,579 cycles,
 0.97 ms, a page program's issue: within the 1.0 ms of `NVM_STEP_US`. With
 #920's step a pass it is 78,825 cycles at 1x1/1if and 78,737 at 8x8/1if, over
-every group at each.
+every group at each. Since #1418 the poll that finds a page ended and the next
+page's issue are one step, now the longest: over the 18 named groups that save
+79,257 cycles at 1x1/1if and 80,003 at 8x8/1if, 0.80 ms, and 79,301 at 1x1/1if
+over the windows of a save's program phase.
 
-A SET_NAME's save at 1x1/1if takes 1,075.9 ms from the change to durable on a
-flash with no busy time, 1,298.8 ms at 8x8/1if: the 1,000 ms first-dirty window,
+A SET_NAME's save at 1x1/1if takes 1,074.7 ms from the change to durable on a
+flash with no busy time, 1,311.0 ms at 8x8/1if: the 1,000 ms first-dirty window,
 then its steps a pass each (2,018 ms at 1x1 and 4,697 ms at 8x8/2if when it
 took a step a tick, before #920). A real part's erase and program waits add to
 it. No deadline of this store is that figure: the owner's 0.5 s (#823) belongs
@@ -308,10 +311,12 @@ to the append-only design.
 
 A binding record's save waits 100 ms instead (#1009). With the part's erase of
 120 ms and page program of 0.5 ms modelled, the CPU budget harness has a bind,
-an unbind, a stop or a start on an idle store durable at most 304.5 ms after its
-response at 1x1/1if and 550.5 ms at 8x8/1if, within #1009's 800 ms; one that
+an unbind, a stop or a start on an idle store durable at most 302.6 ms after its
+response at 1x1/1if and 558.0 ms at 8x8/1if, within #1009's 800 ms (#1418's
+base, `783f5e858f`, takes 571.2 ms at 8x8/1if, and 1,324.5 ms for the SET_NAME
+above; the 550.5 and 1,298.8 ms this page gave were older than that base); one that
 arrives during another save waits for the rest of that save and one more, at
-most 395.0 ms and 891.2 ms, just after that save's capture, against the stated
+most 392.9 ms and 907.8 ms, just after that save's capture, against the stated
 450 ms and 950 ms (`bind_save.py` in the harness).
 
 Milan v1.2 asks for more: a binding is saved before its BIND_RX response
@@ -327,7 +332,8 @@ durable at most its window (1,000 ms; 100 ms for a binding record) after it
 plus 30 ms for each step of its save after that window (the step that starts
 the capture, one for each changed record and
 one more, the seal's 256-byte stretches, the erase and its wait, the read-backs
-of the blank check and of the verify, each page's issue and its wait), and
+of the blank check and of the verify, the first page's issue, and each page's
+wait, which issues the next page), and
 10 ms for the change's own pass and the ticks' dispatch (`nvm_store.h`). A
 change marked during a running capture joins it; one to a record the capture
 has taken, or marked after the capture, is the next save's, which starts at
@@ -335,11 +341,11 @@ the first idle step after the save in flight with no window, so it waits first
 for the rest of that save, at worst all its steps but two (#920); a binding
 record's change marked so opens the next 100 ms window, and its save starts at
 the later of that step and that window's end (#1009). A SET_NAME of
-the entity, which marks both its names, is 382 steps at 8x8 (KLJ3's 13,584 B
-container, one interface or two): 12,470 ms alone and 22,870 ms beside
-another's save in flight, 4,070 and 6,070 ms at 1x1, with no flash busy time;
-a burst marking every name, 15,620 ms at 8x8 and 5,180 ms at 1x1. A part's busy
-time adds at most its erase time and its page programs': 3,270 ms a save at
+the entity, which marks both its names, is 343 steps at 8x8 (KLJ3's 14,240 B
+container, one interface or two): 11,300 ms alone and 20,530 ms beside
+another's save in flight, 3,680 and 5,290 ms at 1x1, with no flash busy time;
+a burst marking every name, 14,690 ms at 8x8 and 4,790 ms at 1x1. A part's busy
+time adds at most its erase time and its page programs': 3,280 ms a save at
 8x8 and 3,070 ms at 1x1 on the part of
 [section 9.4 of the fast-connect design](../../../docs/design/SAVED_STATE_FASTCONNECT.md#94-the-deadlines).
 The budget harness holds a change to it with every receive channel at its
@@ -418,18 +424,34 @@ access to the command master costs 40 ns, and CPU work costs none of it.
   command-master stall armed holds every service call under
   `NOMINAL_CALL_US` = 250 us. That figure is a page program's link time,
   (5 + 256) x 0.64 us = 167 us, plus its 1,050-odd command-master accesses,
-  42 us, with room for the few around them. Measured over every such run of
-  the suite, at every shape: the longest call is 168 us on the model port
-  and 210 us on LiteSPI.
+  42 us, with room for the few around them and for the poll that finds the page
+  before it ended (#1418). Measured over every such run of
+  the suite, at every shape: the longest call is 170 us on the model port
+  and 218 us on LiteSPI.
 - **The cumulative bound for a slow or stalled master, asserted in model
-  time.** Every run, stalled or not, holds every service call under
-  `CALL_BOUND_US` = 2,213 us. That is the sum of four terms:
+  time.** One call of the port runs at most `CALL_BOUND_US` = 2,213 us. That
+  is the sum of four terms:
   - the port's deadline, 2,000 us;
   - one check interval: 64 status reads and two timer reads at 40 ns, 3 us;
   - the rest of the call at the ready pace, when the master stops being slow
     just before the deadline: at most a page program's accesses, 42 us;
   - the link time of the window the call closes, which the model charges
     when chip select rises: at most 168 us.
+
+  A step makes one call, or two when its poll finds a page ended and it issues
+  the next one (#1418). The poll has nine waits of at most 4,096 reads: a drain,
+  whose reads take two accesses, 328 us, and two for each of its four bytes, 164
+  us each. That is 1,640 us, and about 3 us for the four bytes; the suite allows
+  the poll 1,686 us. Every run, stalled or not, holds every service call under
+  the sum, `STEP_BOUND_US` = 3,899 us. On the CPU a status read costs more than
+  40 ns, so there the port's deadline ends a slow poll first, and the plain bound
+  of a step is two calls, 4,426 us.
+
+  This bound rose with #1418: a step was one call, 2,213 us. A pass takes a step
+  while `NVM_STEP_US`, 1.0 ms, of its 2.0 ms share is left, so on a flash
+  controller that answers slowly, and only there, a pass can last 4.9 ms, where
+  it was 3.2 ms; with both calls at their deadline, 5.4 ms. Both are within the
+  service budget of 20 ms (NFR-SCOUT-03), and the sum over one page is unchanged.
 
   Measured at 1x1 and 8x8 (`port_stall`, `port_deadline`):
 
@@ -439,6 +461,7 @@ access to the command master costs 40 ns, and CPU work costs none of it.
   | two drains slowed by 4,000 reads | 859 us | the commit completes |
   | ten TX waits slowed by 4,000 reads | 1,859 us | the commit completes |
   | twelve TX waits slowed by 4,000 reads, the last ending just before the deadline | 2,189 us | the call finishes past the deadline at the ready pace; the commit completes |
+  | sixteen TX waits slowed by 4,000 reads, four in a poll and twelve in the page its step issues next | 2,858 us | the commit completes |
   | every TX wait slowed by 4,000 reads, none reaching `LS_POLL_MAX` | 2,009 us | each page program fails at the deadline, three attempts, the set abandoned, the authority untouched |
   | TX stalled for good in one wait | 210 us | that call fails after 4,096 reads, 164 us; the retry commits |
   | a drain that never empties | 333 us | that call fails after 4,097 drain reads; the retry commits |
@@ -497,7 +520,7 @@ access to the command master costs 40 ns, and CPU work costs none of it.
 RV32I object sizes, compiled with the pinned SDK at `-Os`.
 Each shape uses its own system clock and ILP32 ABI.
 Both builds disable compiler stack-protector instrumentation.
-The largest static frame is 128 bytes per shape.
+The largest static frame is 304 bytes per shape.
 That figure does not bound the complete runtime stack.
 See [the harness](../gtest/README.md#rv32-object-builds) for validation limits.
 The stage is the container plus one record header; the payload buffer is the
@@ -508,11 +531,11 @@ only while the slot is judged.
 
 | Shape | Clock (Hz) | Records | Container | Stage | Payload | Chunk | Store state | Clock counters | bss | text |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `endstation_arty_current` | 83,333,000 | 42 | 2,600 | 2,610 | 66 | 256 | 536 | 20 | 3,494 | 13,116 |
-| `endstation_ax7101_1x1_tdm8` | 100,000,000 | 54 | 3,444 | 3,454 | 136 | 256 | 536 | 20 | 4,406 | 13,128 |
-| `endstation_arty_4x4` | 83,333,000 | 88 | 4,984 | 4,994 | 66 | 256 | 536 | 20 | 5,878 | 13,128 |
-| `endstation_arty_8ch` | 83,333,000 | 120 | 7,608 | 7,618 | 66 | 256 | 536 | 20 | 8,502 | 13,128 |
-| `endstation_ax7101_8x8` | 100,000,000 | 164 | 13,584 | 13,594 | 576 | 256 | 536 | 20 | 14,986 | 13,128 |
+| `endstation_arty_current` | 83,333,000 | 42 | 2,600 | 2,610 | 66 | 256 | 560 | 24 | 3,518 | 13,660 |
+| `endstation_ax7101_1x1_tdm8` | 100,000,000 | 54 | 3,444 | 3,454 | 136 | 256 | 560 | 24 | 4,430 | 13,556 |
+| `endstation_arty_4x4` | 83,333,000 | 88 | 4,984 | 4,994 | 66 | 256 | 560 | 24 | 5,902 | 13,672 |
+| `endstation_arty_8ch` | 83,333,000 | 120 | 7,608 | 7,618 | 66 | 256 | 560 | 24 | 8,526 | 13,664 |
+| `endstation_ax7101_8x8` | 100,000,000 | 172 | 14,240 | 14,250 | 576 | 256 | 560 | 24 | 15,666 | 13,556 |
 
 In KLJ3 a record's header is ten bytes, two more than KLJ2's, and the store
 state holds two open-bit arrays of 36 words with their counts: 248 bytes more
@@ -647,6 +670,15 @@ under any shape header but the host suite's own, which alone defines
   - [`test/test_nvm_litespi.cpp`](test/test_nvm_litespi.cpp): the port's
     own refusals before the command master is touched, and a drain that ends
     on the call's deadline.
+- **The next page** ([`test/test_nvm_next_page.cpp`](test/test_nvm_next_page.cpp), #1418),
+  on GoogleMock's flash port, which records each step's calls: every step
+  from the first page's issue to durable is compared with the calls the
+  container's length gives.
+  - The step whose poll finds a page ended issues the next page, a page still
+    busy issues nothing, and the verify follows the last page.
+  - A poll that fails, a page past its 50 ms and an issue the port refuses each
+    end the attempt in their own step, at the first, a middle and the last page,
+    and nothing is issued before the retry's erase.
 - **The first-dirty windows** ([`test/test_nvm_window.cpp`](test/test_nvm_window.cpp), #1009),
   each on both ports (the burst with an erase of 120 ms and a page of 0.5 ms
   modelled, the swept cuts with an erase of 150 ms):

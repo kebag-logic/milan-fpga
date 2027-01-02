@@ -976,7 +976,7 @@ MUTANTS: dict[str, Patches] = {
     'save: the starved save without its grandmaster flood': lambda: [patch.object(
         save_window, 'loaded', lambda p, name, flood, *rest, f=save_window.loaded: f(p, name, False, *rest))],
     'save: four tick phases a flash phase': lambda: [patch.object(save_window, 'TICK_PHASES', 4)],
-    "save: the program phase spread across one tick, not its step's two": lambda: [patch.dict(
+    "save: the program phase spread across one tick, not its step's pass": lambda: [patch.dict(
         save_window.PHASES, program=('program 1', 30, 10))],
     'save: the blank check staged after the first page program': lambda: [patch.dict(
         save_window.PHASES, blank=('program 1', 30, 10))],

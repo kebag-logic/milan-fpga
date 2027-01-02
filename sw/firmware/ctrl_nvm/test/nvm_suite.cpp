@@ -87,7 +87,7 @@ std::vector<std::string> contract(const Result& r, const std::vector<std::string
         found.push_back("invariant step_max=" + std::to_string(r.at("step_max")) +
                         " > step_bound=" + std::to_string(r.at("step_bound")));
     }
-    const long long bound = r.at("ls_stalled") != 0 ? kCallBoundUs : kNominalCallUs;
+    const long long bound = r.at("ls_stalled") != 0 ? kStepBoundUs : kNominalCallUs;
     if (r.at("max_call_us") > bound) {
         found.push_back("invariant max_call_us=" + std::to_string(r.at("max_call_us")) + " > " +
                         std::to_string(bound));

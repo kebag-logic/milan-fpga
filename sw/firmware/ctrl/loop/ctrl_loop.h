@@ -122,8 +122,8 @@
 // that took no input, no event and no record, after the polls: the
 // saved-state store's write path, and on the split platform also its PHY
 // poll's Clause-22 frames, never in a call whose store takes a step of a save
-// (plat/ctrl_plat_phy.h, #919). Its flash steps (a page program's issue up
-// to 0.97 ms, a 128-byte read-back 0.77 ms) do not fit beside the heaviest
+// (plat/ctrl_plat_phy.h, #919). Its flash steps (a page's poll and the next one's
+// issue 0.80 ms, a 128-byte read-back 0.77 ms) do not fit beside the heaviest
 // pass the other slices make (1.90 ms at 8x8/2if), and in a pass that takes
 // records they lengthen every record still waiting, so its centisecond
 // consumer only owes a step, and the loop calls the step only once a pass takes nothing. It hands
@@ -498,7 +498,7 @@ extern "C" {
 // that took nothing, takes none at two, where at one it would. Every row the
 // budget stages fits with that step at each placement measured, the least
 // margin 0.235 ms (8x8/2if, the last SRP record of a save's verify window
-// opened one short of the limit) against a step of up to 0.97 ms; at three a
+// opened one short of the limit) against a step of up to 0.97 ms, now 0.80; at three a
 // save would take a step every four ticks under such input (nvm_store.h)
 // (#665).
 #define CTRL_LOOP_STEP_AGE 2u
