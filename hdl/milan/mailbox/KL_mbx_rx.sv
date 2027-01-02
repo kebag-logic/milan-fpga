@@ -359,9 +359,7 @@ module KL_mbx_rx
   end : classify
 
   // ---- the room in the channel's ring, one cycle ahead (#1424) ----
-  // It counts from the write head, so a held record is never overwritten. A tail past the head is an error of the core
-  // and leaves no room. The write head moves only between two frames, so the register always has it. A tail that the
-  // core writes counts one cycle later.
+  // It counts from the write head, so a held record is never overwritten. KL_mbx_rx.md lists what may change it.
   logic [15:0] ring_words_w;
   logic [15:0] tail_w;
   logic [15:0] unread_words_w;   //! words committed and not yet read
