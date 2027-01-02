@@ -297,10 +297,12 @@ Over every pass of every group the budget harness runs, at both points and in
 both arms, with and without the drafts, the longest step is 96,579 cycles,
 0.97 ms, a page program's issue: within the 1.0 ms of `NVM_STEP_US`. With
 #920's step a pass it is 78,825 cycles at 1x1/1if and 78,737 at 8x8/1if, over
-every group at each.
+every group at each. Since #1418 the poll that finds a page ended and the next
+page's issue are one step, now the longest: 79,257 cycles at 1x1/1if and
+80,003 at 8x8/1if, 0.80 ms.
 
-A SET_NAME's save at 1x1/1if takes 1,075.9 ms from the change to durable on a
-flash with no busy time, 1,298.8 ms at 8x8/1if: the 1,000 ms first-dirty window,
+A SET_NAME's save at 1x1/1if takes 1,074.7 ms from the change to durable on a
+flash with no busy time, 1,311.0 ms at 8x8/1if: the 1,000 ms first-dirty window,
 then its steps a pass each (2,018 ms at 1x1 and 4,697 ms at 8x8/2if when it
 took a step a tick, before #920). A real part's erase and program waits add to
 it. No deadline of this store is that figure: the owner's 0.5 s (#823) belongs
@@ -308,10 +310,10 @@ to the append-only design.
 
 A binding record's save waits 100 ms instead (#1009). With the part's erase of
 120 ms and page program of 0.5 ms modelled, the CPU budget harness has a bind,
-an unbind, a stop or a start on an idle store durable at most 304.5 ms after its
-response at 1x1/1if and 550.5 ms at 8x8/1if, within #1009's 800 ms; one that
+an unbind, a stop or a start on an idle store durable at most 302.6 ms after its
+response at 1x1/1if and 558.0 ms at 8x8/1if, within #1009's 800 ms; one that
 arrives during another save waits for the rest of that save and one more, at
-most 395.0 ms and 891.2 ms, just after that save's capture, against the stated
+most 392.9 ms and 907.8 ms, just after that save's capture, against the stated
 450 ms and 950 ms (`bind_save.py` in the harness).
 
 Milan v1.2 asks for more: a binding is saved before its BIND_RX response
