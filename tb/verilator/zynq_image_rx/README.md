@@ -15,6 +15,7 @@ It builds the datapath three times, with the parameters that the exported image 
 Each gets the boot values and the same 24 frames, 12 with a pause between them and 12 without.
 They go to the station, to another station, to everybody and to seven multicast addresses.
 Some have the mark of a wrong FCS.
+One is a stream's frame, so the datapath probes have something to count.
 
 | Check | What it asks for |
 |---|---|
@@ -22,7 +23,7 @@ Some have the mark of a wrong FCS.
 | F2 | The standard image receives exactly the same |
 | F3 | So does the test image |
 | T1 | The registers of the latency taps and the datapath probes read 0 in the standard image |
-| T2 | They do not all read 0 in the test image |
+| T2 | In the test image the taps do not all read 0, and neither do the probes |
 
 ## Run
 
@@ -43,3 +44,6 @@ The [night list](../../../docs/testing/TESTING.md) runs the second one.
 A fragment of 8 octets or less is the one thing that the two treat differently.
 The filter drops it; without the filter it goes on, as in every build without one.
 [`pp_shadow`](../pp_shadow/README.md) shows that the control path drops it then.
+
+It does not look at the loopback lane, the third measuring tool.
+[`test_milan_arm_image.py`](../../../sw/litex/test_milan_arm_image.py) checks that only the test image has it.

@@ -35,6 +35,7 @@ struct Frame {
     uint16_t ethertype;
     size_t octets;      //! without the FCS
     bool bad;           //! the MAC's error mark on the last beat
+    std::vector<uint8_t> header = {};   //! the first octets after the ethertype; a pattern follows
 };
 
 using Station = std::array<uint8_t, 6>;
@@ -50,7 +51,7 @@ std::vector<Frame> frames(const Station& own) {
         {{0x01, 0x80, 0xC2, 0x00, 0x00, 0x0E}, 0x88F7, 68, false},          // gPTP
         {{0x01, 0x80, 0xC2, 0x00, 0x00, 0x21}, 0x88F5, 60, false},          // MVRP
         {{0x91, 0xE0, 0xF0, 0x01, 0x00, 0x00}, 0x22F0, 82, false},          // ADP and ACMP
-        {{0x91, 0xE0, 0xF0, 0x00, 0xFE, 0x01}, 0x22F0, 230, false},         // a stream
+        {{0x91, 0xE0, 0xF0, 0x00, 0xFE, 0x01}, 0x22F0, 230, false, {0x02, 0x80}},   // a stream: AAF with a stream_id
         {{0x01, 0x00, 0x5E, 0x00, 0x00, 0xFB}, 0x0800, 342, false},         // another multicast
         {{0x33, 0x33, 0x00, 0x00, 0x00, 0x01}, 0x86DD, 86, true},
     };
@@ -78,6 +79,7 @@ class Bench {
         for (int i = 0; i < 6; i++) octets.push_back(static_cast<uint8_t>(0x20 + i));
         octets.push_back(static_cast<uint8_t>(frame.ethertype >> 8));
         octets.push_back(static_cast<uint8_t>(frame.ethertype));
+        octets.insert(octets.end(), frame.header.begin(), frame.header.end());
         while (octets.size() < frame.octets) octets.push_back(static_cast<uint8_t>(octets.size() * 7 + number));
         for (size_t at = 0; at < octets.size(); at += 8) beat(octets, at, frame.bad);
         dut_->s_axis_mac_rx_tvalid = dut_->s_axis_mac_rx_tlast = dut_->s_axis_mac_rx_tuser = 0;

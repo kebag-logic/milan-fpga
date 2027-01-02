@@ -11,7 +11,7 @@ firmware and the same frames: to the station, flooded, broadcast and multicast, 
   F2  the standard image, without the filter, receives exactly the same
   F3  so does the test image
   T1  every register of the latency taps and the datapath probes reads 0 in the standard image
-  T2  they read something else in the test image, so a host can tell the two apart
+  T2  in the test image the taps do not all read 0, and neither do the probes, so a host can tell the two images apart
 
 --self-test plants a defect for each check. Exit 0 when every check holds, 1 when one fails, 2 when nothing was judged.
 """
@@ -42,6 +42,8 @@ DATAPATH = ROOT / "hdl/milan/milan_datapath.sv"
 #: The boot values that the bench writes, in the order of its arguments.
 BOOT = ("MILAN_STATION_MAC_LO", "MILAN_STATION_MAC_HI", "MILAN_TCAM_CTRL_BOOT", "MILAN_MAC_CTRL_SET")
 LIMIT_S = 900
+#: The measuring tools' registers, in the order of their addresses: 0x874 to 0x8B0, then 0x8B4 to 0x8C4.
+TAPS, PROBES = 16, 5
 
 
 class Build(NamedTuple):
@@ -67,6 +69,8 @@ BUILDS = {
     "test": Build(test_image=True),
 }
 PLANTED_BUILDS = {
+    "probes-only": Build(change={"DPROBES_P": 1}),
+    "taps-only": Build(test_image=True, change={"DPROBES_P": 0}),
     "no-multicast": Build(edit=(
         "assign rx_axis_fabric.tvalid       = rx_axis_from_mac.tvalid;",
         "assign rx_axis_fabric.tvalid       = rx_axis_from_mac.tvalid & ~rx_axis_from_mac.tdata[0];")),
@@ -79,8 +83,10 @@ PLANTS = {
         {"F1", "F2", "F3"}, "filtered", "filtered", {"MILAN_TCAM_CTRL_BOOT": 0}),
     "multicast lost where the filter was": Plant({"F2"}, "standard", "no-multicast"),
     "the error mark lost where the filter was": Plant({"F3"}, "test", "no-error-mark"),
-    "the measuring tools in the standard image": Plant({"T1"}, "standard", "test"),
-    "no measuring tool in the test image": Plant({"T2"}, "test", "standard"),
+    "the datapath probes in the standard image": Plant({"T1"}, "standard", "probes-only"),
+    "the latency taps in the standard image": Plant({"T1"}, "standard", "taps-only"),
+    "no datapath probe in the test image": Plant({"T2"}, "test", "taps-only"),
+    "no latency tap in the test image": Plant({"T2"}, "test", "probes-only"),
 }
 
 
@@ -165,8 +171,8 @@ def check(printed: dict[str, str], station: bytes) -> dict[str, bool]:
         "F1": all_arrived(printed["filtered"], station),
         "F2": arrived(printed["standard"]) == filtered,
         "F3": arrived(printed["test"]) == filtered,
-        "T1": len(standard) == 21 and not any(standard),
-        "T2": len(test) == 21 and any(test),
+        "T1": len(standard) == TAPS + PROBES and not any(standard),
+        "T2": len(test) == TAPS + PROBES and any(test[:TAPS]) and any(test[TAPS:]),
     }
 
 
