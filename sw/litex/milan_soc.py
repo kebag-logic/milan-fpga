@@ -152,6 +152,22 @@ class AudioClockPlan(NamedTuple):
     audio_div: int
 
 
+def refuse_master_without_tdm(audio_if_master: bool, audio_if_slots: int) -> None:
+    """Stop the build, by name, at a TDM bus master without a TDM bus."""
+    if audio_if_master and not int(audio_if_slots):
+        # REFUSE, do not ignore. A flag that is accepted and does nothing
+        # is a silent configuration defect: the build
+        # succeeds, the argv records the intent, and the gateware is the
+        # one you did not ask for. The stereo I2S front-end is already its
+        # own clock master, so there is no coherent thing to do here.
+        raise ValueError(
+            "--audio-interface-master needs --audio-interface tdm8|tdm16|"
+            "tdm32: the TDM bus role is only meaningful when a TDM "
+            "front-end is elaborated (the I2S capture front-end is "
+            "already an I2S clock master). milan_datapath refuses the "
+            "same combination at elaboration.")
+
+
 def audio_tdm_clock_hz(master: bool, slots: int, word_bits: int, fs_hz: int) -> int | None:
     """The clock that a TDM master needs beside the audio clock, in Hz. None when the audio clock serves it."""
     if not (master and int(slots)):
@@ -4299,18 +4315,7 @@ class MilanSoC(SoCCore):
         # the re-derived two-stage plan (see its comment) - so every existing
         # build's MMCM, and every bench number measured through it, is
         # untouched.
-        if audio_if_master and not int(audio_if_slots):
-            # REFUSE, do not ignore. A flag that is accepted and does nothing
-            # is a silent configuration defect: the build
-            # succeeds, the argv records the intent, and the gateware is the
-            # one you did not ask for. The stereo I2S front-end is already its
-            # own clock master, so there is no coherent thing to do here.
-            raise ValueError(
-                "--audio-interface-master needs --audio-interface tdm8|tdm16|"
-                "tdm32: the TDM bus role is only meaningful when a TDM "
-                "front-end is elaborated (the I2S capture front-end is "
-                "already an I2S clock master). milan_datapath refuses the "
-                "same combination at elaboration.")
+        refuse_master_without_tdm(audio_if_master, audio_if_slots)
         audio_tdm_hz = audio_tdm_clock_hz(audio_if_master, audio_if_slots, audio_word_bits, audio_fs_hz)
         # HANDOVER 8.3b: a TDM8 master's serial clock is 24.576 MHz - the
         # audio MMCM's own contract rate. Reuse cd_audio directly: no CLKOUT1,
@@ -5083,12 +5088,8 @@ def build_desc_image(entity_gen_dir: str | None) -> tuple[bytes, str, str]:
     return blob, report, overlay
 
 
-def main() -> None:
-    """The gateware generator: resolve the build shape from the command line,
-    elaborate the SoC, and - before Vivado is asked for anything - build the
-    descriptor image and bind every flash artifact it will be shipped with.
-    """
-    ap = argparse.ArgumentParser(description="Milan RISC-V fabric-control SoC")
+def add_processor_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the processor, the board and the clocks."""
     ap.add_argument("--xlen", default=32, type=int, choices=[32, 64],
                     help="CPU register width, honoured by BOTH --cpu choices "
                          "(the bare-metal product profile requires RV32 without an MMU)")
@@ -5126,6 +5127,10 @@ def main() -> None:
                          "tb/verilator/nvm_capture_cpu/recipe.py (bare-metal build contract), "
                          "including --no-milan. Omitted or zero uses --sys-clk-freq, "
                          "which must then equal that same clock")
+
+
+def add_stream_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the streams and the gPTP plane."""
     ap.add_argument("--num-streams", default=1, type=int,
                     help="NxN dataplane width (docs/fpga/FPGA_DESIGN.md section 2): AAF stream "
                          "contexts per shared engine (milan_datapath N_STREAMS). The "
@@ -5178,6 +5183,10 @@ def main() -> None:
                                   "without this flag the board builds GMII at 1000 Mb/s")
     # Resolve omission after parsing because --no-milan has no gPTP owner.
     ap.set_defaults(fabric_gptp=None)
+
+
+def add_prune_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the parts that a build can leave out, and the entity."""
     ap.add_argument("--no-render-lpf", action="store_true",
                     help="AREA LEVER (banked, docs/design/AREA_BUDGET.md): prune "
                          "KL_pcm_lpf, the 2nd-order Butterworth on the DAC render tap. "
@@ -5247,6 +5256,10 @@ def main() -> None:
     # SUBSTITUTED it for the legacy 1722.1/SRP plane, which is deleted, so
     # milan_datapath instantiates KL_pp_shadow unconditionally and every build
     # gets the processor. A flag that can only be "on" is not a flag.
+
+
+def add_option_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the parts that a build can add."""
     ap.add_argument("--ctrl-mailbox", action="store_true",
                     help="#665 lane F0: add the packet mailbox of the control-plane "
                          "firmware (sw/mailbox/mailbox.yaml: KL_mbx behind KL_mbx_wb at "
@@ -5291,6 +5304,10 @@ def main() -> None:
                          "no constraint, pin free. Building it does not start "
                          "it: software must arm PTP_PPS_TGT_{LO,HI} at a "
                          "second boundary and set PTP_PPS_CTRL[0].")
+
+
+def add_audio_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the audio interface."""
     ap.add_argument("--audio-interface", default="i2s_philips",
                     choices=("i2s_philips", "tdm8", "tdm16", "tdm32"),
                     help="item-4 audio-interface family: capture front-end generate "
@@ -5369,6 +5386,10 @@ def main() -> None:
                          "any width the capture front-end selected by --audio-interface "
                          "cannot feed, so raising it requires raising the framer (roadmap "
                          "item 5). Default 2 = today's stereo framer, byte-identical.")
+
+
+def add_platform_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of the memories, the bus and the board's pins."""
     ap.add_argument("--main-ram-size", default=0x8000, type=lambda x: int(x, 0),
                     help="integrated main RAM size (bytes)")
     ap.add_argument("--no-milan", action="store_true",
@@ -5411,6 +5432,10 @@ def main() -> None:
                          "RX-clock inversion, not IDELAY, to centre sampling; see milan_rgmii.py).")
     ap.add_argument("--uart-baudrate", default=115200, type=int,
                     help="console UART baud (default 115200; the AX7101 factory demo uses 9600)")
+
+
+def add_vivado_switches(ap: argparse.ArgumentParser) -> None:
+    """Add the switches of Vivado and the load."""
     ap.add_argument("--build", action="store_true", help="run vendor P&R (needs Artix-7 in Vivado)")
     ap.add_argument("--load",  action="store_true", help="program the board over JTAG (openFPGALoader -c ft232)")
     ap.add_argument("--vivado-max-threads", type=int, default=min(os.cpu_count() or 1, 32),
@@ -5445,7 +5470,102 @@ def main() -> None:
                          "sets AND the forced phys_opt both leave sys_rst at fo~3969. The real fix "
                          "is a multicycle/false-path on the reset, not this flag; the clock itself "
                          "is set via --sys-clk-freq.")
+
+
+def argument_parser() -> argparse.ArgumentParser:
+    """The switches of a build. The end-station builder writes a configuration in them (soc_params.json)."""
+    ap = argparse.ArgumentParser(description="Milan RISC-V fabric-control SoC")
+    add_processor_switches(ap)
+    add_stream_switches(ap)
+    add_prune_switches(ap)
+    add_option_switches(ap)
+    add_audio_switches(ap)
+    add_platform_switches(ap)
+    add_vivado_switches(ap)
     builder_args(ap)
+    return ap
+
+
+#: The TDM slots of each --audio-interface.
+AUDIO_IF_SLOTS = {"i2s_philips": 0, "tdm8": 8, "tdm16": 16, "tdm32": 32}
+
+
+def datapath_options(args: argparse.Namespace) -> dict[str, Any]:
+    """What the switches say about the datapath, as MilanNIC takes it: its streams, its audio and its blocks."""
+    return dict(
+        num_streams=args.num_streams,
+        gptp_plane=args.fabric_gptp,
+        gptp_ingress_lat_ns=args.gptp_ingress_lat_ns,
+        gptp_egress_lat_ns=args.gptp_egress_lat_ns,
+        loopback_lane=args.loopback_lane,
+        input_loopback_lane=args.input_loopback_lane,
+        render_lpf=not args.no_render_lpf,
+        optional_blocks={
+            "media_clock_servo": not args.no_media_clock_servo,
+            "latency_taps":      not args.no_latency_taps,
+            "maap":              not args.no_maap,
+            "i2s_playback":      not args.no_i2s_playback,
+            "rx_mac_filter":     not args.no_rx_mac_filter,
+            "datapath_probes":   not args.no_datapath_probes,
+        },
+        audio_if_slots=AUDIO_IF_SLOTS[args.audio_interface],
+        talker_wire_chans=int(args.talker_wire_chans),
+        audio_if_master=bool(args.audio_interface_master),
+        audio_if_render=int(args.audio_interface_render),
+        audio_fs_hz=int(args.audio_fs_hz),
+        audio_word_bits=int(args.audio_word_bits),
+        pps=bool(args.pps))
+
+
+#: Vivado's two directives for a small design, as the toolchain's build() takes them.
+AREA_DIRECTIVES = {"vivado_synth_directive": "AreaOptimized_high", "vivado_opt_directive": "ExploreArea"}
+
+
+def refuse_tdm_switches(args: argparse.Namespace) -> None:
+    """Stop the build, by name, at a switch that only a TDM bus uses when there is none."""
+    # ---- #447: the RENDER half needs the TDM front-end to exist. Asking for
+    #      a render lane on an I2S build would elaborate a serializer with no
+    #      bus to ride and no pin to drive: a green build and a silent wire.
+    if int(getattr(args, "audio_interface_render", 0)) > 0 \
+       and args.audio_interface not in board_audio_routing.TDM_KINDS:
+        raise SystemExit(
+            "--audio-interface-render %d needs --audio-interface tdmN: the "
+            "render lane serializes TDM slots of the bus the capture "
+            "front-end frames, and --audio-interface %s elaborates the stereo "
+            "I2S front-end instead."
+            % (int(args.audio_interface_render), args.audio_interface))
+
+    # ---- #399: the declared media clock and slot width reach the fabric only
+    #      through the TDM MASTER's bclk arithmetic. On any other build the
+    #      audio clock is the fixed 24.576 MHz contract rate and the I2S
+    #      front-end divides 48 kHz out of it, so an off-default value here
+    #      would be accepted and elaborate nothing - the exact shape of lie
+    #      #399 exists to remove. REFUSE it by name instead.
+    for _flag, _val, _dflt in (("--audio-fs-hz", int(args.audio_fs_hz),
+                                AUDIO_IF_FS_HZ_DEFAULT),
+                               ("--audio-word-bits", int(args.audio_word_bits),
+                                AUDIO_IF_WORD_BITS_DEFAULT)):
+        if _val != _dflt and not (
+                args.audio_interface in board_audio_routing.TDM_KINDS
+                and args.audio_interface_master):
+            raise SystemExit(
+                "%s %d needs --audio-interface tdmN --audio-interface-master: "
+                "only a TDM bus MASTER generates a frame, so only it has a "
+                "rate and a slot width to set. Every other build runs the "
+                "24.576 MHz audio clock by contract (KL_i2s_playback "
+                "/2 /8 /512) at %d Hz in %d-bclk slots, and "
+                "accepting this flag there would record an intent the "
+                "gateware does not carry."
+                % (_flag, _val, AUDIO_IF_FS_HZ_DEFAULT,
+                   AUDIO_IF_WORD_BITS_DEFAULT))
+
+
+def main() -> None:
+    """The gateware generator: resolve the build shape from the command line,
+    elaborate the SoC, and - before Vivado is asked for anything - build the
+    descriptor image and bind every flash artifact it will be shipped with.
+    """
+    ap = argument_parser()
     args = ap.parse_args()
 
     try:
@@ -5500,43 +5620,7 @@ def main() -> None:
         args.board, args.audio_interface,
         audio_if_master=getattr(args, "audio_interface_master", False))
 
-    # ---- #447: the RENDER half needs the same front-end to exist. Asking for
-    #      a render lane on an I2S build would elaborate a serializer with no
-    #      bus to ride and no pin to drive, which is the same "green build,
-    #      silent wire" shape the refusal above exists to stop.
-    if int(getattr(args, "audio_interface_render", 0)) > 0 \
-       and args.audio_interface not in board_audio_routing.TDM_KINDS:
-        raise SystemExit(
-            "--audio-interface-render %d needs --audio-interface tdmN: the "
-            "render lane serializes TDM slots of the bus the capture "
-            "front-end frames, and --audio-interface %s elaborates the stereo "
-            "I2S front-end instead."
-            % (int(args.audio_interface_render), args.audio_interface))
-
-    # ---- #399: the declared media clock and slot width reach the fabric only
-    #      through the TDM MASTER's bclk arithmetic. On any other build the
-    #      audio clock is the fixed 24.576 MHz contract rate and the I2S
-    #      front-end divides 48 kHz out of it, so an off-default value here
-    #      would be accepted and elaborate nothing - the exact shape of lie
-    #      #399 exists to remove. REFUSE it by name instead, the same rule as
-    #      the two refusals above.
-    for _flag, _val, _dflt in (("--audio-fs-hz", int(args.audio_fs_hz),
-                                AUDIO_IF_FS_HZ_DEFAULT),
-                               ("--audio-word-bits", int(args.audio_word_bits),
-                                AUDIO_IF_WORD_BITS_DEFAULT)):
-        if _val != _dflt and not (
-                args.audio_interface in board_audio_routing.TDM_KINDS
-                and args.audio_interface_master):
-            raise SystemExit(
-                "%s %d needs --audio-interface tdmN --audio-interface-master: "
-                "only a TDM bus MASTER generates a frame, so only it has a "
-                "rate and a slot width to set. Every other build runs the "
-                "24.576 MHz audio clock by contract (KL_i2s_playback "
-                "/2 /8 /512) at %d Hz in %d-bclk slots, and "
-                "accepting this flag there would record an intent the "
-                "gateware does not carry."
-                % (_flag, _val, AUDIO_IF_FS_HZ_DEFAULT,
-                   AUDIO_IF_WORD_BITS_DEFAULT))
+    refuse_tdm_switches(args)
 
     if args.board == "arty":
         if args.fpga_part is not None:
@@ -5592,37 +5676,13 @@ def main() -> None:
                    gtx_tx_invert=args.gtx_tx_invert,
                    main_ram_size=args.main_ram_size,
                    milan_clk_freq=args.milan_clk_freq, l2_bytes=args.l2_bytes,
-                   num_streams=args.num_streams,
-                   gptp_plane=args.fabric_gptp,
-                   gptp_ingress_lat_ns=args.gptp_ingress_lat_ns,
-                   gptp_egress_lat_ns=args.gptp_egress_lat_ns,
+                   **datapath_options(args),
                    gptp_ingress_lat_mii_ns=args.gptp_ingress_lat_mii_ns,
                    gptp_egress_lat_mii_ns=args.gptp_egress_lat_mii_ns,
                    experimental_mii_live_switch=args.experimental_mii_live_switch,
-                   loopback_lane=args.loopback_lane,
-                   input_loopback_lane=args.input_loopback_lane,
-                   render_lpf=not args.no_render_lpf,
-                   # tier-1 optional blocks: a key is emitted only when the
-                   # flag is set, and False is the ONLY value that prunes.
-                   optional_blocks={
-                       "media_clock_servo": not args.no_media_clock_servo,
-                       "latency_taps":      not args.no_latency_taps,
-                       "maap":              not args.no_maap,
-                       "i2s_playback":      not args.no_i2s_playback,
-                       "rx_mac_filter":     not args.no_rx_mac_filter,
-                       "datapath_probes":   not args.no_datapath_probes,
-                   },
                    entity_gen_dir=args.entity_gen_dir,
                    ctrl_mailbox=args.ctrl_mailbox,
                    ctrl_firmware=args.ctrl_firmware,
-                   audio_if_slots={"i2s_philips": 0, "tdm8": 8, "tdm16": 16,
-                                   "tdm32": 32}[args.audio_interface],
-                   talker_wire_chans=int(args.talker_wire_chans),
-                   audio_if_master=bool(args.audio_interface_master),
-                   audio_if_render=int(args.audio_interface_render),
-                   audio_fs_hz=int(args.audio_fs_hz),
-                   audio_word_bits=int(args.audio_word_bits),
-                   pps=bool(args.pps),
                    eth_phy_index=(1 if args.eth_port == "e2" else 0),
                    with_fpu=args.with_fpu, extra_scala_args=args.scala_args,
                    software_profile=args.software_profile,
@@ -5680,8 +5740,7 @@ def main() -> None:
     if args.route_directive:
         build_kwargs["vivado_route_directive"] = args.route_directive
     if args.area_flow:
-        build_kwargs.setdefault("vivado_synth_directive", "AreaOptimized_high")
-        build_kwargs.setdefault("vivado_opt_directive", "ExploreArea")
+        build_kwargs = {**AREA_DIRECTIVES, **build_kwargs}
         # second, merge-focused opt pass right before placement (the flow's own
         # opt_design already ran): folds equivalent CE/reset drivers so FFs pack
         # denser into slices (control_sets.rpt suggestion)

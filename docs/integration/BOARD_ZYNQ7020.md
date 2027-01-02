@@ -13,6 +13,7 @@ Nothing answers ATDECC in this image.
 - **[4. Read a register](#4-read-a-register)** -- One complete read, with every check.
 - **[5. Judge the image](#5-judge-the-image)** -- The identifier and five registers with their good values.
 - **[6. The image for the ARM](#6-the-image-for-the-arm)** -- What it is, how to export it, and what is not done yet.
+- **[7. Standard image and test image](#7-standard-image-and-test-image)** -- What each one carries, and how to tell them apart.
 
 ## 1. Build
 
@@ -20,8 +21,9 @@ You need the LiteX environment, Vivado 2026.1 and OpenOCD.
 Vivado needs its Zynq-7000 devices.
 [Prerequisites](../../README.md#prerequisites--by-what-you-actually-want-to-do) tells how to install the first two.
 
-Copy a configuration with one stream each way.
-[`endstation_ax7101_1x1_tdm8.yaml`](../../configs/endstation_ax7101_1x1_tdm8.yaml) is one.
+Copy [`endstation_ax7101_1x1_tdm8.yaml`](../../configs/endstation_ax7101_1x1_tdm8.yaml).
+It has one stream each way, and it is the one configuration in `configs/` that these images take.
+[Section 7](#7-standard-image-and-test-image) says why they refuse the others.
 Set `platform.mac_address` in the copy.
 Each board on one network needs its own address.
 The copy keeps its name, here `CONFIG`.
@@ -214,6 +216,8 @@ Read it before and after a measurement: with another count, the measurement is v
 
 The gPTP latencies of this port are not calibrated.
 So its times are off by an unknown constant.
+The corrections in the configuration are measured on another board's PHY.
+The build leaves them out and says so.
 
 ## 6. The image for the ARM
 
@@ -223,10 +227,10 @@ It does so through the [control host interface](../reference/CHI_CONTRACT.md), a
 The interface's interrupt is the ARM's interrupt 61, a level, active high.
 There is no processor in the fabric.
 
-**State:** this image is simulated only.
-It has no timing result, and no board has run it.
+**State:** Vivado builds both images of [section 7](#7-standard-image-and-test-image), and they meet their timing.
+No board has run them.
 
-It takes the entity files of any configuration with one stream each way, like the image above.
+It takes the same configuration as the image above.
 There is no configuration of this board's own yet.
 
 ```
@@ -236,6 +240,9 @@ python3 milan_arm_image.py --entity-dir ../builder/out/CONFIG --output-dir IMAGE
 ```
 
 This writes the sources and the constraints. `--build` runs Vivado too.
+Vivado is asked for a small design: `AreaOptimized_high` for synthesis and `ExploreArea` for optimization.
+`--area-flow` for the AX7101 also joins equal drivers.
+This image does not, because its 100 MHz part needs the copies.
 
 FCLK0 supplies the clocks of the bus, the datapath and the transmit side, so the image has no `--clock-source`.
 The PHY's clock starter runs on the configuration oscillator and watches the PHY's 125 MHz output.
@@ -264,3 +271,44 @@ The design page of the ARM host (#1370) has these rules and their sources.
 No register of the window loads the image again.
 `CHI_FEATURES` reports no `RELOAD`, `CHI_RELOAD` is not connected, and the datapath's own request for it is constant 0.
 What its reload command would do on this chip is not known, so do not connect the request before that is measured.
+
+## 7. Standard image and test image
+
+Both image scripts read the configuration from the builder's output, `soc_params.json`.
+The number of streams, the audio channels and the optional blocks are the configuration's, as on the AX7101.
+`--test-image` adds the measuring tools. It is off by default.
+
+| Part | Standard image | Test image |
+|---|---|---|
+| Streams, talker and listener channels | the configuration's | the same |
+| I2S player, render low-pass | the configuration's | the same |
+| Latency taps, `0x90000874` to `0x900008B0` | no, reads 0 | yes |
+| Datapath probes, `0x900008B4` to `0x900008C4` | no, reads 0 | yes |
+| Loopback lane from listener to talker | no | yes |
+| Receive filter by address | no: every frame passes | no |
+| gPTP latency corrections | none: not calibrated | none |
+
+The image decides about the measuring tools and the filter, whatever the configuration says about them.
+The configuration can describe loopback channels in the entity.
+In the standard image they are silent.
+
+The board has no audio pin, so the audio input is silent in both images.
+
+**Which image is it?** The build prints a line that starts with `IMAGE:`, and `vivado.log` has the same line.
+On the board write 3 to `0x90000870` while no stream runs, then read `0x90000880`.
+The test image answers `0x0000FFFF`, the standard image 0.
+
+**A refused configuration:** the build stops at a switch that these images cannot honour, and names it.
+Examples are an all-fabric placement, a datapath clock other than 50 MHz, and a TDM bus that needs a clock of its own.
+For a configuration in `configs/` the RTL includes the entity's shape from `hdl/common/gen/adp_shape_defaults.svh`.
+The build stops when that shape is another configuration's.
+
+| Configuration in `configs/` | Result |
+|---|---|
+| `endstation_ax7101_1x1_tdm8` | builds |
+| `endstation_ax7101_8x8` | refused: its TDM32 bus needs a clock of 98.304 MHz |
+| `endstation_arty_current`, `endstation_arty_4x4`, `endstation_arty_8ch` | refused: the entity has another shape |
+
+A configuration outside `configs/` brings its own shape.
+Vivado has built no other shape than that of `endstation_ax7101_1x1_tdm8`.
+[`milan_zynq_config.py`](../../sw/litex/milan_zynq_config.py) has the rules.

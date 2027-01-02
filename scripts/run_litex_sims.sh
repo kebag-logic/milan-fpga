@@ -139,6 +139,7 @@ INVENTORY=(
   test_pp_mem_bridge
   test_retained_cdc_storage
   test_soc_timing_cuts
+  test_zynq_image_rx
 )
 
 #: The members this run executes: the whole inventory, or one leg's --only

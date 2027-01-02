@@ -65,7 +65,8 @@ def partition_controls(names: list[str]) -> None:
             "a member with no largest seconds", "no measured seconds for " + names[0])
     refused(lambda: partition(names[1:]), "a measured member gone from the inventory", names[0])
     # A figure below zero would hide as many seconds of its leg's other members; one of zero is a member under a second.
-    assert partition(names, {**SECONDS, names[0]: 0})
+    under_a_second = {**SECONDS, names[0]: 0}
+    assert partition(names, under_a_second, largest=under_a_second)
     for label, seconds, largest in (("seconds below zero", -100, -100), ("seconds that are not whole", 1.5, 2),
                                     ("a largest that is not whole", 1, 1.5), ("a largest below the seconds", 2, 1)):
         refused(lambda few=seconds, most=largest: partition(names, {**SECONDS, names[0]: few},
