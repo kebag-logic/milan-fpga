@@ -20,6 +20,7 @@ No Vivado: the checks read the files it would get. What the image does is simula
   A11 Vivado is asked for a small design, and not to join equal drivers
   A12 the build and Vivado's log say which of the two images it is, and which corrections it leaves out
   A13 a switch that the image cannot honour stops the build, by its name
+  A14 the audio clock runs the TDM bus in both images
 
 --self-test plants a defect for each check and expects exactly that check to fail.
 Exit 0 when every check holds, 1 when one fails.
@@ -200,6 +201,11 @@ def refusals_right(switches: list[str]) -> bool:
         return not refused(work, switches, unchanged) and all(refused(work, switches, row) for row in REFUSALS)
 
 
+def tdm_clocked(verilog: str) -> bool:
+    """Whether the datapath has one clock for the TDM bus, and it is the audio clock."""
+    return re.findall(r"^\t\.clk_tdm_i +\((\w*)\),$", verilog, re.MULTILINE) == ["audio_clk"]
+
+
 def one_processing_system(verilog: str) -> bool:
     """Whether there is one PS7 cell, with the clock, the window and its interrupt on it."""
     cells = re.findall(r"^PS7 \w+\s*\((.*?)^\);$", verilog, re.MULTILINE | re.DOTALL)
@@ -260,6 +266,7 @@ def check(image: Image) -> dict[str, bool]:
         "A12": kind_told(image.log, image.tcl, image.switches, False)
                and kind_told(image.test_log, image.test_tcl, image.switches, True),
         "A13": refusals_right(image.switches),
+        "A14": all(tdm_clocked(verilog) for verilog in (image.verilog, image.test_verilog)),
     }
 
 
@@ -291,6 +298,8 @@ def self_test(work: Path) -> bool:
     trigger = re.search(r"\.FCLKCLKTRIGN +\(4'd0\)", good.verilog)
     told = re.search(r"^assign \w+told_here = (\w+);$", good.verilog, re.MULTILINE)
     stage = re.search(rf"^    {told[1]} <= (\w+);$", good.verilog, re.MULTILINE) if told else None
+    clock = re.search(r"^\t\.clk_tdm_i +\(audio_clk\),\n", good.verilog, re.MULTILINE)
+    tdm_clock = clock[0] if clock else ""
     plants = (
         ("A1", "the port does not wait for the starter", "verilog", " | (~main_crg_running)", ""),
         ("A2", "no timing check before the bitstream", "tcl", "\nkl_check_timing\n", "\n"),
@@ -312,6 +321,9 @@ def self_test(work: Path) -> bool:
         ("A12", "a test image that says it is the standard one", "test_log", "IMAGE: test, ", "IMAGE: standard, "),
         ("A12", "Vivado's log does not say which image it is", "tcl", 'puts "IMAGE: standard, ', '# "'),
         ("A12", "a correction left out in silence", "log", "--gptp-egress-lat-ns", ""),
+        ("A14", "no clock for the TDM bus", "verilog", tdm_clock, ""),
+        ("A14", "the TDM bus on the datapath's clock", "test_verilog", tdm_clock,
+         tdm_clock.replace("audio_clk", "milan_clk")),
     )
     results = [caught(what, check(good._replace(**{part: replaced(getattr(good, part), old, new)})), {name})
                for name, what, part, old, new in plants]
