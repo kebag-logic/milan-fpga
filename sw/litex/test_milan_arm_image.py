@@ -22,6 +22,8 @@ No Vivado: the checks read the files it would get. What the image does is simula
   A13 a switch that the image cannot honour stops the build, by its name
   A14 the audio clock runs the TDM bus in both images
   A15 of the configurations in configs/, the image takes and refuses those that COMMITTED says; a new one needs a row
+  A16 each switch that the image takes reaches the datapath, and each other switch of the parser either changes nothing
+      in the datapath, for a switch that the committed configurations have, or is refused by its name
 
 --self-test plants a defect for each check and expects exactly that check to fail.
 Exit 0 when every check holds, 1 when one fails.
@@ -29,6 +31,7 @@ Exit 0 when every check holds, 1 when one fails.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -37,7 +40,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
-from typing import NamedTuple
+from typing import Any, NamedTuple
 from unittest.mock import patch
 
 import milan_soc
@@ -88,6 +91,22 @@ REFUSALS = (
     (TDM_BUS, ("--audio-fs-hz", "96000"), "--audio-fs-hz 96000 needs"),
     (TDM_BUS, ("--audio-word-bits", "16"), "--audio-word-bits 16 needs"),
 )
+#: Switches that give each name of milan_zynq_config.TAKEN, with the configuration's own, a value that is no default.
+TAKEN_SWITCHES = ("--num-streams", "4", "--audio-interface-render", "4", "--audio-fs-hz", "96000", "--audio-word-bits",
+                  "16", "--talker-wire-chans", "4", "--input-loopback-lane")
+#: The datapath's option for each name of TAKEN, and its value then.
+TAKEN_OPTIONS = {
+    "num_streams": ("num_streams", 4),
+    "audio_interface": ("audio_if_slots", 8),
+    "audio_interface_master": ("audio_if_master", True),
+    "audio_interface_render": ("audio_if_render", 4),
+    "audio_fs_hz": ("audio_fs_hz", 96000),
+    "audio_word_bits": ("audio_word_bits", 16),
+    "talker_wire_chans": ("talker_wire_chans", 4),
+    "input_loopback_lane": ("input_loopback_lane", True),
+    "no_i2s_playback": ("i2s_playback", False),
+    "no_render_lpf": ("render_lpf", False),
+}
 #: The configurations in configs/, each with what its refusal names; None is taken. configs/host has no gateware.
 COMMITTED = {
     "endstation_arty_4x4": milan_zynq_config.SHAPE,
@@ -208,23 +227,22 @@ def kind_told(log: str, tcl: str, switches: list[str], test_image: bool) -> bool
             and f"not in this image: {', '.join(dropped)}; " in log)
 
 
-def refusal(config: Configuration) -> str | None:
-    """What the image says when it refuses this configuration; None when it takes it."""
+def answer(config: Configuration) -> dict[str, Any] | str:
+    """The datapath's options for this configuration, or what the image says when it refuses it."""
     with tempfile.TemporaryDirectory(prefix="config_") as name:
         work = Path(name)
         (work / "soc_params.json").write_text(json.dumps({"argv": config.switches}), encoding="utf-8")
         (work / milan_zynq_config.RTL_SHAPE.name).write_text(config.shape, encoding="utf-8")
         try:
-            milan_zynq_config.image_options(name, test_image=False)
+            return milan_zynq_config.image_options(name, test_image=False)
         except (SystemExit, ValueError) as stop:
             return str(stop)
-    return None
 
 
 def judged(config: Configuration, named: str | None) -> bool:
     """Whether the image takes the configuration, or refuses it and names `named`."""
-    said = refusal(config)
-    return said is None if named is None else said is not None and named in said
+    said = answer(config)
+    return isinstance(said, dict) if named is None else isinstance(said, str) and named in said
 
 
 def changed(config: Configuration, out: tuple, put_in: tuple) -> Configuration:
@@ -239,6 +257,45 @@ def changed(config: Configuration, out: tuple, put_in: tuple) -> Configuration:
 def refusals_right(config: Configuration) -> bool:
     """Whether the configuration is taken as it is, and with each change of REFUSALS refused."""
     return judged(config, None) and all(judged(changed(config, out, put_in), named) for out, put_in, named in REFUSALS)
+
+
+def taken_right(config: Configuration) -> bool:
+    """Whether each switch of TAKEN changes its option of the datapath to the value it has."""
+    options = answer(changed(config, (), TAKEN_SWITCHES))
+    if isinstance(options, str) or TAKEN_OPTIONS.keys() != set(milan_zynq_config.TAKEN):
+        return False
+    usual = milan_soc.datapath_options(milan_soc.argument_parser().parse_args([]))
+    found, default = ({**each, **each["optional_blocks"]} for each in (options, usual))
+    return all(found[option] == value != default[option] for option, value in TAKEN_OPTIONS.values())
+
+
+def not_default(action: argparse.Action) -> tuple[str, ...]:
+    """The switch with a value that is not its default, if it can have one, as words of a command line."""
+    if action.nargs == 0:
+        return (action.option_strings[0],)
+    values = map(str, action.choices or (64, 96))
+    return action.option_strings[0], next((value for value in values if value != str(action.default)), action.default)
+
+
+def switch_right(config: Configuration, committed: dict[str, Configuration], action: argparse.Action) -> bool:
+    """Whether a switch outside TAKEN and REQUIRED is left without an effect, or refused by its name."""
+    said = answer(changed(config, (), not_default(action)))
+    switch = "--" + action.dest.replace("_", "-")
+    if action.dest in {*milan_zynq_config.DECIDED, *milan_zynq_config.UNCALIBRATED}:
+        return said == answer(config)
+    if action.dest in milan_zynq_config.OTHER_BOARD:
+        return said == answer(config) and any(switch in other.switches for other in committed.values())
+    return isinstance(said, str) and f"cannot honour {switch}" in said
+
+
+def switches_right(config: Configuration, committed: dict[str, Configuration]) -> bool:
+    """Whether the image takes, leaves or refuses each switch of the parser as A16 says."""
+    parser = milan_soc.argument_parser()
+    usual = parser.parse_args([])
+    elsewhere = {"help", *milan_zynq_config.TAKEN, *milan_zynq_config.REQUIRED}     # taken_right and A13 judge these
+    others = [action for action in parser._actions      # pylint: disable=protected-access
+              if action.dest not in elsewhere and parser.parse_args(not_default(action)) != usual]
+    return taken_right(config) and all(switch_right(config, committed, action) for action in others)
 
 
 def committed_right(committed: dict[str, Configuration]) -> bool:
@@ -314,6 +371,7 @@ def check(image: Image) -> dict[str, bool]:
         "A13": refusals_right(image.committed[CONFIG.stem]),
         "A14": all(tdm_clocked(verilog) for verilog in (image.verilog, image.test_verilog)),
         "A15": committed_right(image.committed),
+        "A16": switches_right(image.committed[CONFIG.stem], image.committed),
     }
 
 
@@ -382,6 +440,10 @@ def self_test(work: Path) -> bool:
             results.append(caught(f"a configuration taken in silence: no {rule}", check(good), fails))
     unseen = good._replace(committed={**good.committed, "endstation_new": good.committed[CONFIG.stem]})
     results.append(caught("a new configuration without a stated result", check(unseen), {"A15"}))
+    for what, group, name in (("a taken switch ignored", "UNCALIBRATED", "num_streams"),
+                              ("a foreign switch left to the other board", "OTHER_BOARD", "no_milan")):
+        with patch.object(milan_zynq_config, group, (*getattr(milan_zynq_config, group), name)):
+            results.append(caught(what, check(good), {"A16"}))
     return all(results)
 
 
