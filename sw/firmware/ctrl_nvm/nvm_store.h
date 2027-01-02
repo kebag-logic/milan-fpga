@@ -31,7 +31,8 @@
  * window (the step that starts the capture, one for each changed record and
  * one more, the seal's NVM_STEP_BYTES stretches, the erase and its wait,
  * NVM_IMG_LEN / NVM_READ_BYTES read-backs for the blank check and as many for
- * the verify, and each page's issue and its wait), plus the few passes between
+ * the verify, the first page's issue, and each page's wait, which issues the
+ * next page), plus the few passes between
  * a centisecond and the step it brings. A change marked during a running
  * capture joins it (nvm_mark): a record it has yet to reach, or one no capture
  * holds, for which it walks again, one step more a walk. A change to a record
@@ -88,8 +89,8 @@ enum nvm_phase {
 	NVM_P_ERASE = 4,     /* start the erase of the slot that is not authoritative */
 	NVM_P_ERASE_WAIT = 5,
 	NVM_P_BLANKCHECK = 6,
-	NVM_P_PROGRAM = 7,   /* start one page program */
-	NVM_P_PROGRAM_WAIT = 8,
+	NVM_P_PROGRAM = 7,   /* start the first page program */
+	NVM_P_PROGRAM_WAIT = 8, /* ask for the page in flight; once it ended, start the next */
 	NVM_P_VERIFY = 9,    /* read back and compare */
 	NVM_P_HELD = 10      /* a slot's authority is unknown: changes are marked,
 			      * nothing is written until reset */
@@ -104,12 +105,14 @@ enum nvm_phase {
  * ctrl_loop.h). */
 #define NVM_READ_BYTES (NVM_FLASH_PAGE / 2u)
 /* The CPU time one service step may take on the split CPU's flash port, from
- * the clock read that admits it to the end of its pass: a page program's
- * issue, 261 bytes through the command master one at a time, the same for
- * every page since it goes from a copy on the stack (nvm_flash_litespi.c), is
- * the longest; a read-back step is 0.77 ms (#665). nvm_store_step takes a step
- * only while this much of the pass's share is left, so no pass that carries
- * one exceeds the share. */
+ * the clock read that admits it to the end of its pass: the poll that finds a
+ * page ended and the next page's issue (#1418), 265 bytes through the command
+ * master one at a time, the same for every page since it goes from a copy on
+ * the stack (nvm_flash_litespi.c), are the longest, 0.80 ms; a read-back step
+ * is 0.77 ms (#665). nvm_store_step takes a step only while this much of the
+ * pass's share is left, so no pass that carries one exceeds the share as long
+ * as the flash controller answers at its pace. One that answers slowly can
+ * hold a step longer (README, "The service bound"). */
 #define NVM_STEP_US 1000u
 /* The most bytes any service step touches: one 256-byte stretch, or one
  * latched record's copy and its crc16 over the header, less the crc16's own

@@ -122,7 +122,7 @@ test.
 |---|---|---|---|
 | `ctrl/mbx/mbx_hal.h`, the bus port | link seam: three C functions a platform defines | [`MockMbxHal`](../ctrl/test/mock_mbx_hal.hpp) | the composition, the contract check, the driver's refusals and `ctrl_loop_run` (`test_unit_seams.cpp`, `test_unit_driver.cpp`) |
 | `ctrl/port/shlan_port.h`, lwSRP's port layer | link seam: the four `shlan_*` calls and the pool binding | [`MockShlanPort`](../ctrl/test/mock_shlan_port.hpp) | the composition binding lwSRP's allocator to the app's pool (`test_unit_seams.cpp`) |
-| `ctrl_nvm/nvm_flash.h`, the media port | function-pointer port | [`MockNvmFlash`](../ctrl_nvm/test/mock_nvm_flash.hpp) | the boot read's agreement rule (`test_nvm_flashmock.cpp`) |
+| `ctrl_nvm/nvm_flash.h`, the media port | function-pointer port | [`MockNvmFlash`](../ctrl_nvm/test/mock_nvm_flash.hpp) | the boot read's agreement rule (`test_nvm_flashmock.cpp`) and the calls of each step of the page programs (`test_nvm_next_page.cpp`) |
 | `<generated/csr.h>`, the LiteSPI port's CSR accessors | link seam: the host stubs' `litespi_model_*` calls | [`MockLitespiCsr`](../ctrl_nvm/test/mock_litespi_csr.hpp) | the on-chip flash port alone (`test_nvm_litespi.cpp`) |
 
 A link-seam mock forwards to the one mock object alive in the test, and a

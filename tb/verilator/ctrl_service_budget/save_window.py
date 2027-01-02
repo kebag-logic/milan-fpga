@@ -7,12 +7,11 @@ first-dirty window (1,000 ms; 100 ms for a binding record, #1009) it captures an
 is not authoritative, checks it
 blank, programs it a page at a time and reads it back. A save in flight takes a step in every pass that
 took no input and has room (#920; THE STEP, ctrl_loop.h), so its flash phases put a heavy step in every
-such pass: a 128-byte read-back in each of the blank check and of the verify, and a page program's issue
-in every other one of the program phase. Each group opens backlog-adp's window
+such pass: a 128-byte read-back in each of the blank check and of the verify, and in the program phase
+the poll that finds a page programmed and the next page's issue (#1418). Each group opens backlog-adp's window
 (scenario.bound_talker_groups, at the burst), the heaviest the budget stages, at one phase of that step's
 period, so some pass of the window meets the step if any can: eight phases 0.125 ms apart across the
-1 ms of a pass that carries a read-back, for the blank check and the verify, and eight 0.25 ms apart
-across the program phase's 2 ms of an issue and its wait. A phase starts at a flash event of the save
+1 ms of a pass that carries one. A phase starts at a flash event of the save
 itself, which sim_main.cpp's `wait flash` observes: the erase, the first page program, and the
 container's last page program, IDLE_MS after it. The SET_NAME that starts the save comes SET_MS into the 2 s
 the window waits for MAAP (scenario.announced), and the set-up's bind after that wait joins it: its binding
@@ -49,7 +48,7 @@ import scenario
 #: Each flash phase: the flash event it starts after (sim_main.cpp's `wait flash`), then the delay into
 #: the phase and the heavy step's period, in ms, a step a pass (#920). The verify starts IDLE_MS after the
 #: container's last page. A pause of IDLE_MS between two pages is not its start: at two interfaces one of 2.9 ms came.
-PHASES = {'blank': ('erase 1', 2, 1), 'program': ('program 1', 2, 2), 'verify': ('last page', 1, 1)}
+PHASES = {'blank': ('erase 1', 2, 1), 'program': ('program 1', 2, 1), 'verify': ('last page', 1, 1)}
 IDLE_MS = 2
 #: The SET_NAME's time after ready, inside the wait for MAAP, so the save's capture, seal and erase, a step a pass,
 #: come after the window's set-up (#920).
@@ -95,8 +94,8 @@ SLACK_MS = 10
 #: window's first tick (at the age limit) or its second (one short of it).
 AGED_DELAYS = tuple(TICK_MS * (n + 0.5) / TICK_PHASES for n in range(TICK_PHASES))
 #: The store's steps an aged window lets pass under the flood after its phase's flash event, so the phase's heavy step
-#: is next: the erase's issue and its one wait before the first blank-check read-back, a page's issue and its wait
-#: before the next page's issue, two of the verify's read-backs before the next.
+#: is next: the erase's issue and its one wait before the first blank-check read-back, two pages' issues before the
+#: next, two of the verify's read-backs before the next.
 AGED_LEAD = 2
 #: A change in flight's second change (second), after the first's mark: its first-dirty window, the step that starts
 #: its capture 20 ms past it under the flood (the first change marks just after a step), and 15 ms, half a step period
@@ -138,9 +137,10 @@ def steps(image: int, records: int) -> int:
     """A save's steps from the first after its first-dirty window to durable, with no flash busy time
     (nvm_store.c): the step that starts the capture, one for each changed record and one that finds none left,
     the seal's PAGE-byte stretches of the container less its trailer, the erase and its one wait, the blank
-    check's READ-byte read-backs, each page's issue and its one wait, and the verify's read-backs."""
+    check's READ-byte read-backs, the first page's issue, one wait a page, which issues the next page (#1418), and the
+    verify's read-backs."""
     pages, reads = math.ceil(image / PAGE), math.ceil(image / READ)
-    return 1 + records + 1 + math.ceil((image - TRAILER) / PAGE) + 2 + reads + 2 * pages + reads
+    return 1 + records + 1 + math.ceil((image - TRAILER) / PAGE) + 2 + reads + 1 + pages + reads
 
 
 def bound_ms(image: int, records: int, age: int | None = None, flight: int | None = None) -> int:
