@@ -76,8 +76,8 @@ class Plant(NamedTuple):
 
 
 PLANTS = (
-    Plant("a register of KL_mbx that nothing loads", WINDOW, MAILBOX, r"pub_@_r\[pub_if_w\] <= [^;]+;",
-          "pub_@_r[pub_if_w] <= '0;", "i_ctl_pub.@", ("licence", "da_gate", "talker_decl")),
+    Plant("a register of KL_mbx that nothing loads", WINDOW, MAILBOX, r"pub_@_r\[wr_pub_if_r\] <= [^;]+;",
+          "pub_@_r[wr_pub_if_r] <= '0;", "i_ctl_pub.@", ("licence", "da_gate", "talker_decl")),
     Plant("a field that KL_mbx_cdc ties", CROSSING.stem, CROSSING, r"assign d_face_o = fw_r;",
           "always_comb begin d_face_o = fw_r; d_face_o.@ = '0; end", "i_ctl_face.@",
           ("restore.busy", "identify", "nvm.dirty")),
