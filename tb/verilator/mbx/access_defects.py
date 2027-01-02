@@ -57,6 +57,10 @@ ROWS = (
      "                  | ({32{rd_hit_w[112]}} & 32'(mbx_place_f(32'(rate_drop_w[16*4 +: 16])",
      0, "N0 RATE_DROP of channel 4"),
     ("top-link-reads-down", "KL_mbx.sv", "32'(link_up_w)", "32'('0)", 0, "E3 LINK reads the level of every interface"),
+    # an error in the clock of its clear is lost
+    ("top-err-clear-wins-over-an-error", "KL_mbx.sv",
+     "      else if (wr_hit_r[0] && mbx_field_f(", "      if (wr_hit_r[0] && mbx_field_f(", 0,
+     "Y5 ERR set in the clock of its clear or later stays, and set before it is cleared"),
     # the answer register stays as it was at a hole of the publication block
     ("top-pub-hole-keeps-the-answer-before", "KL_mbx.sv", "      if (rd_q_r) rd_group_r <= rd_group_w;",
      "      if (rd_q_r && (|rd_hit_w || rd_off_w < AW2_C'(MBX_PUB_BASE_C)\n"

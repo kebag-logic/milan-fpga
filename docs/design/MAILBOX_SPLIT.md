@@ -435,22 +435,30 @@ in the next one, the cycle of its answer (#1424, a timing cut). Each register
 has one bit of `wr_hit_r` for its enable, so no path runs from the bus to the
 thousands of flip-flops that the host writes, which lie all over the chip
 ([`mailbox_write.py`](../../sw/mailbox/mailbox_write.py)). The bus answers as
-before, and a read right behind a write gives the new value. But the register,
-and with it a doorbell, a command, a refusal in BUS_ERR and the fall of the
-interrupt after its clear, moves one mailbox clock later than without the cut.
+before, and a read of the mailbox right behind a write gives the new value. But
+the register, and with it a doorbell, a command, a refusal in BUS_ERR and the
+fall of the interrupt after its clear, moves one mailbox clock later than
+without the cut.
 The bound-talker tables and the transmit rings still take a write in the cycle
 of its request.
 
-That decode still subtracts the block's base and compares. Its offset comes
+A host can see that later fall in `CHI_IRQ_STATUS.MBX`, which reads the
+mailbox's interrupt line itself. On Wishbone a read of it in the bus cycle
+right behind the write that clears the cause still gives 1. With one idle clock
+between the two, and on AXI4-Lite always, it gives 0
+([`tb/verilator/chi`](../../tb/verilator/chi), `check_clear_right_behind`).
+
+The decode of a write still subtracts the block's base and compares. Its offset comes
 straight from the bus, late in the cycle, and there the bit fields were
 slower: two to three logic levels more, before any placement. So the two
 sides have two forms, and one could name another register than the other. The
-generator works both emitted decodes out at every word of the window and
-refuses a difference
-([`mailbox_decode.py`](../../sw/mailbox/mailbox_decode.py)).
-
-One decode of the registered offset for reads and writes was tried for #1424
-and was slower: it puts eight levels in front of the far enables.
+generator works the blocks' decodes of both sides out at every word of the
+window and refuses a difference
+([`mailbox_decode.py`](../../sw/mailbox/mailbox_decode.py)). The selects behind
+them that name one register for a write, the bits of `wr_hit_w`, are not in that
+comparison. The decode bench holds them: it writes every word of the window and
+looks at which register moves
+([`run-decode`](../../tb/verilator/mbx/README.md#the-decode-on-its-own)).
 
 A bus adapter holds one request until its answer, which Wishbone B4 and
 AXI4-Lite allow to come any cycle later, so the adapters are unchanged.
@@ -2093,14 +2101,14 @@ each fail by their kind:
 | Evidence | What it shows |
 |---|---|
 | the publication census (above), `rtl-fast`'s `publication-census` job and `make census` | from the netlist of each of the six shapes the builder builds, and the same in all: the 40 reads of 22 of the 26 class-D nets (4 are unread), and each port of the wrapper cell in one class, every G output's cone ending only at its terminals and the two exclusions; its self-test's planted defects for the class-D census, the [port census](#every-port-one-class) and the [split census](#the-splits-control-face), each refused by its own words, and its controls with no finding (a positive and a negative control, a positive control in both placements, four held-module controls); each of its rules removed in turn, each letting its arms through. In each shape's split elaboration, each of the 91 rows of the datapath's 19 ctl ports in one class (C 12, F 27, R 34, E 6, M 12), every publication and contract 2.3 field consumed but the four read in neither placement |
-| [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 801 at one interface and 815 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, the four counters of every channel by value, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 846 at one interface, 860 at two |
+| [`tb/verilator/mbx`](../../tb/verilator/mbx/README.md), `make` | the checks common to both adapters, 808 at one interface and 822 at two (`make run-if2`), each run through the Wishbone adapter and again through the AXI4-Lite adapter: register masks, partial-strobe refusal, every filter rule, drops that never touch an unread record, the rate limiter and the frame it holds (#917), the TX merge, MRP first, its commit order and its refusals, out-of-range host counters, the four counters of every channel by value, timers, every event source and its coalescing, the GM snapshot, the interrupt levels, the publication and the face blocks (below). The AXI4-Lite build adds its own 45 handshake checks: 853 at one interface, 867 at two |
 | the full-tuple filter, in the same suite | a positive control per table row; the tag, destination, EtherType, subtype and identity changed one at a time per row, with `FILTER_MISMATCH` counting each tuple failure once and nothing else; untagged AAF and CRF never delivered; the CONTROLLER_AVAILABLE response delivered, one for another controller dropped, every message_type both ways; the own MAC per interface index; the bucket apart from the filter; the MAAP DEFEND to the own MAC delivered, a PROBE, an ANNOUNCE or a reserved type there and a DEFEND to a foreign unicast refused and counted, and a DEFEND cut before its message_type |
 | `make run-if2` | the same suite on the contract elaborated for two interfaces, written into the build directory by the generator: through both adapters and on the host model, so another interface's own MAC is refused on two real interfaces |
 | the adp channel's bound talkers, in the same suite | each table entry's registers at its own address, an enabled entry's talker passing as ENTITY_AVAILABLE and ENTITY_DEPARTING only, every entry, an entry with `BOUND_EN` clear, a rewritten entry, a field cut short, and the arrival interface's table only (two interfaces in `run-if2`); since round 3, each identity byte at its own position, frames in a row whose match never carries into the next, a word rewritten with `BOUND_EN` still set, and a reset that clears the table again |
 | the bound-talker table's timing, RTL builds only | a frame stalled inside its identity while `BOUND_EN` is cleared and set again, or set again alone, refused, and the next one passing; the host's reads beside a running copy; a word rewritten at each of 32 clocks after `BOUND_EN` is set again (lane F3 round 3; the model's frames arrive whole); since round 4, the arrival interface's table held to the verdict with the next frame, on another index, right behind it, and the owed copy gating each interface's entries (two interfaces in `run-if2`) |
 | the publication block, in the same suite (lane F-INT) | every register 0 after reset and every output with it; each register's fields and only those, at its own interface, source and sink; each field on its own field of `pub_o`, each source's stream_id on `src_sid` (contract 2.4), a source's DA gate, licence and declaration bits and a sink's bound and started bits each moving its own; the stream_id taken only while `SID_VALID` is set, never half written in the firmware's order, and kept through a write that moves `STARTED` alone; a hole, an entry's fourth word and an interface the build lacks reading 0 and taking no write; a partial strobe refused; a reset clearing the block (two interfaces in `run-if2`, and on the model) |
 | the face block, in the same suite (contract 2.3) | every register's fields and only those, at its own interface and entry; each field in its own place of its struct port, of its own interface, entry and window; a commit holding every setting until its acknowledgement, a write that would move a held setting and a second commit refused; each window's request held from its `GO` until the answer carrying its tag, or its bound; a hole, an interface the build lacks and a partial strobe; the counted face events, each coalesced into one record; COUNTERS_CHANGED's pending bit per served descriptor, its `ALL` bit and its holdoff; a reset clearing the block. On the RTL alone: the wait bound to the cycle, an answer taken only on its pulse, and a commit held for as long as its acknowledgement takes. Two interfaces in `run-if2`, and on the model |
-| the same suite on the host model, in `make run-if2` | the 580 of the RTL's 815 two-interface checks that need no stalled stream, back-to-back frames or counted clocks, run on the model the firmware tests rely on, so the model answers to the RTL's expectations |
+| the same suite on the host model, in `make run-if2` | the 580 of the RTL's 822 two-interface checks that need no stalled stream, back-to-back frames or counted clocks, run on the model the firmware tests rely on, so the model answers to the RTL's expectations |
 | the co-simulation (`make run-cosim`) | the firmware on the RTL through Wishbone and on the model, one scenario: identical frames at identical NOW_MS, ADP's and, since F3, ACMP's (a BIND_RX through its probe, duplicate and retry, the bound talker's ENTITY_AVAILABLE through both filters and the re-probe it allows, the other commands, and the two frames both filters refuse); the binary relinks whenever the firmware changes |
 | [`sw/firmware/ctrl/test`](../../sw/firmware/ctrl/README.md) | the port layer, the driver, the loop, the ADP core and adapter, the ACMP core, adapter and binding owner, the latency bounds, the ACMP adapter again on the contract's two-interface variant, the entity fields per shipped config, a freestanding RV32I build with no heap symbol, and (given a checkout) lwSRP's own MRP core on the port layer |
 | [`sw/firmware/gtest`](../../sw/firmware/gtest/README.md) | the firmware's host suites on GoogleTest and GoogleMock under a tally listener, and the firmware's line and branch coverage held by a ratchet, run in `rtl-fast`'s `firmware-unit` job |

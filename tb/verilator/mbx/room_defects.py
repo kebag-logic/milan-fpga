@@ -52,6 +52,13 @@ ROWS = (
     ("rx-room-a-cycle-later-still", "KL_mbx_rx.sv", _BLOCK + _ROOM_LINES + "&& channel_decided_r;",
      "  logic decided_before_r;\n  always_ff @(posedge clk_i) decided_before_r <= channel_decided_r;\n"
      + _BLOCK + _ROOM_LINES + "&& decided_before_r;", 0, "I4 a frame is taken in a clock for each byte and two more"),
+    # a frame that its last byte decides
+    ("rx-room-taken-only-while-bytes-come", "KL_mbx_rx.sv", "    frame_room_r    <= (ring",
+     "    if (st_r == RECV_S) frame_room_r    <= (ring", 0,
+     "I5 a frame of 15 or 16 bytes right behind one for a full channel is stored in its own"),
+    ("rx-last-byte-decides-and-drains-at-once", "KL_mbx_rx.sv", "drain_w      = room_known_r &&",
+     "drain_w      = (st_r == RECV_S ? room_known_r : channel_decided_r) &&", 0,
+     "I5 a frame of 15 or 16 bytes right behind one for a full channel is stored in its own"),
     # the register write: what each of its registers holds
     ("top-write-takes-the-word-of-now", "KL_mbx.sv", "filter_en_r <= wr_data_r & (", "filter_en_r <= host_wdata_i & (",
      1, "R1 FILTER_EN keeps OPEN[7:0] only"),

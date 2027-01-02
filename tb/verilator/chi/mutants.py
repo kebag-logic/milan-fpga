@@ -121,6 +121,13 @@ ARMS = [
         ".irq_mbx_i(mbx_irq_i)",
         ".irq_mbx_i(1'b0)",
         "wrap_soft", "MBX interrupt: IRQ_STATUS reads it"),
+    Arm("mailbox-interrupt-a-clock-late", REGS,
+        "  always_comb begin : irq_sources\n    irq_status_w = '0;\n"
+        "    irq_status_w[CHI_IRQ_STATUS_MBX_LSB_C] = irq_mbx_i;",
+        "  logic irq_mbx_r;\n  always_ff @(posedge clk_i) irq_mbx_r <= irq_mbx_i;\n"
+        "  always_comb begin : irq_sources\n    irq_status_w = '0;\n"
+        "    irq_status_w[CHI_IRQ_STATUS_MBX_LSB_C] = irq_mbx_r;",
+        "wrap_soft", "MBX interrupt: IRQ_STATUS one idle clock behind its clear"),
     Arm("mover-operands-crossed", CORE,
         "assign mv_mem_w     = MOVER_P ? mover_mem_r : mover_mem_i;",
         "assign mv_mem_w     = MOVER_P ? mover_cfg_r : mover_mem_i;",

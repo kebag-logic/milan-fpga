@@ -175,6 +175,7 @@ class Suite {
         check_tail_range_of_the_channel();
         check_tail_at_the_last_word();
         check_frame_clocks();
+        check_room_decided_by_the_last_byte();
         ck_.dec("no bus access went unanswered in the room checks", b_.bus_timeouts, 0);
     }
 
@@ -225,6 +226,7 @@ class Suite {
         restart();
         check_register_runs();
         check_register_reset();
+        check_error_meets_its_clear();
         ck_.dec("U0 no receive ring word is written under the head the core sees", b_.writes_under_head, 0);
         ck_.that("U0 the checks wrote ring words and moved heads", b_.ring_writes > 0 && b_.heads_moved > 0);
         ck_.dec("S0 no register read of any check sets two selects of the read multiplexer", b_.reg_reads_multi, 0);
@@ -464,6 +466,7 @@ class Suite {
     void check_tail_range_of_the_channel();
     void check_tail_at_the_last_word();
     void check_frame_clocks();
+    void check_room_decided_by_the_last_byte();
     void leave_room(std::uint32_t ch, std::uint32_t room);
     std::vector<std::uint32_t> unread_words(std::uint32_t ch, std::uint32_t count);
     bool took(std::uint32_t ch, std::uint32_t passed, std::uint32_t dropped, std::uint32_t record);
@@ -479,6 +482,7 @@ class Suite {
     void check_read_mux_onehot();
     void check_register_runs();
     void check_register_reset();
+    void check_error_meets_its_clear();
     void check_tuple_controls();
     void check_tuple_rejections();
     void check_rejected(const std::string& what, const std::vector<std::uint8_t>& f, std::uint32_t counted);

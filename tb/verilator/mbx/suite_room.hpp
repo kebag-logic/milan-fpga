@@ -8,6 +8,7 @@
 //   I2  the room is that of the frame's own channel, and of the head behind the frame before it
 //   I3  RX_TAIL written at each clock around a frame's last byte
 //   I4  the clocks a frame takes
+//   I5  the room of a frame that its last byte decides, right behind another one
 //
 // The contract gives the numbers: a record is two header words and the frame's bytes in whole words, and a ring has
 // room for it if it has that many words that are not between RX_TAIL and RX_HEAD. hdl/milan/mailbox/doc/KL_mbx_rx.md
@@ -239,6 +240,61 @@ void Suite<Bench, Check>::check_frame_clocks() {
         ck_.dec(("I4 a frame is taken in a clock for each byte and two more, on channel " + std::to_string(ch)).c_str(),
                 b_.last_frame_end() - first + 1u, frame.size() + kWaits);
     }
+}
+
+// Frames of 15 and 16 bytes: no byte comes behind the one that decides the channel. Only the srp channel takes them.
+// The rules of the others need later bytes, so their frame counts nowhere, but the room of its channel was the last one
+// asked for.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_room_decided_by_the_last_byte() {
+    static const std::uint32_t words[MBX_N_CH] = MBX_CH_RX_WORDS_TBL;
+    constexpr std::size_t kLengths[] = {15, 16};
+    const auto msrpdu = [](std::size_t bytes) {
+        return mbx_tb::mrp(mbx_tb::kEtherMsrp, std::vector<std::uint8_t>(bytes - 15u, 0xA5));
+    };
+    bool stored = true;
+    bool refused = true;
+    bool untouched = true;
+    bool second_right = true;
+    for (const std::size_t first : kLengths) {
+        for (const std::size_t second : kLengths) {
+            const auto frame = msrpdu(second);
+            const std::uint32_t record = record_words(frame);
+            for (std::uint32_t other = 0; other < MBX_N_CH; ++other) {
+                if (other == MBX_CH_SRP) continue;
+                auto before = frame_of_channel(other);
+                before.resize(first);
+                for (const std::uint32_t full : {other, std::uint32_t{MBX_CH_SRP}}) {
+                    restart();
+                    filter_up();
+                    leave_room(full, 0);
+                    const auto unread = unread_words(full, words[full]);
+                    b_.send_frame(before, 0);
+                    b_.send_frame(frame, 0);
+                    b_.drain_rx();
+                    if (full == other) {
+                        stored = took(MBX_CH_SRP, 1, 0, record) && same_bytes(peek(MBX_CH_SRP).bytes, frame) && stored;
+                    } else {
+                        refused = took(MBX_CH_SRP, 0, 1, record) && refused;
+                    }
+                    untouched = unread_words(full, words[full]) == unread && untouched;
+                }
+            }
+            for (const std::uint32_t room : {2u * record - 1u, 2u * record}) {
+                restart();
+                filter_up();
+                leave_room(MBX_CH_SRP, room);
+                b_.send_frame(msrpdu(first), 0);
+                b_.send_frame(frame, 0);
+                b_.drain_rx();
+                second_right = took(MBX_CH_SRP, room / record, 2u - room / record, record) && second_right;
+            }
+        }
+    }
+    ck_.that("I5 a frame of 15 or 16 bytes right behind one for a full channel is stored in its own", stored);
+    ck_.that("I5 one for a full channel right behind one for a channel with room counts in RX_DROP", refused);
+    ck_.that("I5 and no unread word of the full ring changes", untouched);
+    ck_.that("I5 of two such frames the second has the room that the first left", second_right);
 }
 
 }  // namespace mbx_tb

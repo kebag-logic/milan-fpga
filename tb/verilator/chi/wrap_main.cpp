@@ -309,6 +309,7 @@ class ChiTopHarness {
     void check_irq();
     void set_source(const Source& s, bool high);
     void check_source(const Source& s);
+    void check_clear_right_behind();
     void check_reload();
     void check_phy();
     void check_mover();
@@ -781,10 +782,26 @@ void ChiTopHarness::check_source(const Source& s) {
     write_chi(CHI_REG_IRQ_ENABLE, 0);
 }
 
+// The mailbox's interrupt falls one clock after the answer to the write that clears its cause (MAILBOX_SPLIT.md). So on
+// Wishbone a read in the bus cycle right behind that write still finds it high. One idle clock, or AXI4-Lite, hides it.
+void ChiTopHarness::check_clear_right_behind() {
+    for (const std::uint32_t idle : {0u, 1u}) {
+        set_source(kMbxSource, true);
+        host_begin(true, CHI_BLK_MBX_OFFSET + MBX_REG_IRQ_STATUS, bit(MBX_IRQ_STATUS_ERR_LSB), kFullStrobe);
+        for (std::uint32_t n = 0; n < kBusTimeout && !done_; ++n) step();
+        host_end();
+        steps(idle);
+        check_.dec(idle == 0u ? "MBX interrupt: IRQ_STATUS in the bus cycle right behind its clear"
+                              : "MBX interrupt: IRQ_STATUS one idle clock behind its clear",
+                   field(read_chi(CHI_REG_IRQ_STATUS), CHI_IRQ_STATUS_MBX_LSB, 1), !CHI_TB_AXI && idle == 0u ? 1 : 0);
+    }
+}
+
 void ChiTopHarness::check_irq() {
     write_chi(CHI_REG_IRQ_ENABLE, 0);
     write32(CHI_BLK_MBX_OFFSET + MBX_REG_IRQ_ENABLE, bit(MBX_IRQ_ENABLE_ERR_LSB));
     check_source(kMbxSource);
+    check_clear_right_behind();
     write32(CHI_BLK_MBX_OFFSET + MBX_REG_IRQ_ENABLE, 0);
     check_source(kCsrSource);
     if (CHI_TB_PHY_PINS) {
