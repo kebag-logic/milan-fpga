@@ -621,6 +621,9 @@ class Suite {
     const std::uint32_t sources_;
     const std::uint32_t sinks_;
     const std::uint32_t bound_;   //!< bound-talker entries: one for each sink
+    //! How long after a write the entry that it changed is copied, at the latest: the copier looks at the other
+    //! entries that the image has, one a clock, and then copies eight bytes. Q24 holds the circuit to this.
+    unsigned copy_clocks() const { return MBX_N_IF * bound_ - 1u + MBX_TERM_FIELD_BYTES; }
     std::vector<std::uint32_t> rx_tail_ = std::vector<std::uint32_t>(MBX_N_CH, 0);
     std::vector<std::uint32_t> tx_head_ = std::vector<std::uint32_t>(MBX_N_CH, 0);
     std::uint32_t evt_tail_ = 0;
@@ -2344,11 +2347,13 @@ void Suite<Bench, Check>::check_bound_reset() {
                    mbx_tb::adpdu(0, talker), 0);
     ck_.dec("Q17 it holds talker 0, whose ENTITY_AVAILABLE passes", offer(mbx_tb::adpdu(0, 0)).channel, kAdp);
     wr(bnd_reg(0, 0, MBX_BND_REG_BOUND_EN), 0u);
-    const std::uint64_t old = talker + 1u;
-    wr(bnd_reg(0, 1, MBX_BND_REG_BOUND_EID_HI), static_cast<std::uint32_t>(old >> 32));
-    wr(bnd_reg(0, 1, MBX_BND_REG_BOUND_EN), 1u);
+    // in the table's second entry, or in its only one: no identity was written there either
+    const std::uint32_t second = std::min<std::uint32_t>(1u, bound_ - 1u);
+    const std::uint64_t old = talker + second;
+    wr(bnd_reg(0, second, MBX_BND_REG_BOUND_EID_HI), static_cast<std::uint32_t>(old >> 32));
+    wr(bnd_reg(0, second, MBX_BND_REG_BOUND_EN), 1u);
     ck_.hex("Q17 with BOUND_EID_HI alone written since, BOUND_EID_LO reads 0",
-            rd(bnd_reg(0, 1, MBX_BND_REG_BOUND_EID_LO)), 0u);
+            rd(bnd_reg(0, second, MBX_BND_REG_BOUND_EID_LO)), 0u);
     ck_.dec("Q17 and the entry holds that word and 0, whose ENTITY_AVAILABLE passes",
             offer(mbx_tb::adpdu(0, old & 0xFFFFFFFF00000000ull)).channel, kAdp);
     check_rejected("Q17 its old talker", mbx_tb::adpdu(0, old), 0);
@@ -2361,8 +2366,7 @@ void Suite<Bench, Check>::check_bound_reset() {
 // copier must give way to the host's reads and start over on a rewrite.
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_bound_timing() {
-    // enough clocks for every entry's copy, ten clocks each at most
-    const unsigned settle = 16u * MBX_N_IF * MBX_N_BOUND;
+    const unsigned settle = copy_clocks();
     const std::uint64_t talker = 0x0A0B0C0D0E0F1011ull;
     const std::uint64_t other = 0x1112131415161718ull;
     const std::uint32_t en = bnd_reg(0, 0, MBX_BND_REG_BOUND_EN);
@@ -2388,19 +2392,21 @@ void Suite<Bench, Check>::check_bound_timing() {
             }).channel,
             MBX_N_CH);
     ck_.dec("Q19 the next one passes", offer(available).channel, kAdp);
-    // the host's reads of the table come first; the copy waits for them
-    set_bound(0, 1, other, true);
+    // the host's reads of the table come first; the copy waits for them. A table of one entry has no other to read
+    const std::uint32_t second = std::min<std::uint32_t>(1u, bound_ - 1u);
+    const std::uint64_t held = second != 0u ? other : talker;
+    set_bound(0, second, held, true);
     b_.idle(settle);
     set_bound(0, 0, talker, true);
     bool read = true;
     for (unsigned k = 0; k < 2u * MBX_TERM_FIELD_BYTES; ++k) {
-        read = read && rd(bnd_reg(0, 1, MBX_BND_REG_BOUND_EID_LO)) == static_cast<std::uint32_t>(other) &&
-               rd(bnd_reg(0, 1, MBX_BND_REG_BOUND_EID_HI)) == static_cast<std::uint32_t>(other >> 32);
+        read = read && rd(bnd_reg(0, second, MBX_BND_REG_BOUND_EID_LO)) == static_cast<std::uint32_t>(held) &&
+               rd(bnd_reg(0, second, MBX_BND_REG_BOUND_EID_HI)) == static_cast<std::uint32_t>(held >> 32);
     }
     ck_.that("Q20 another entry's words read back while an entry is copied", read);
     b_.idle(settle);
     ck_.dec("Q20 the entry copied meanwhile passes its talker", offer(available).channel, kAdp);
-    ck_.dec("Q20 and the entry read meanwhile its own", offer(mbx_tb::adpdu(0, other)).channel, kAdp);
+    ck_.dec("Q20 and the entry read meanwhile its own", offer(mbx_tb::adpdu(0, held)).channel, kAdp);
     // a word rewritten at each clock of a running copy: the copy starts over
     const std::uint64_t low = (talker & 0xFFFFFFFF00000000ull) | 0x21222324u;
     std::uint32_t newer = 0;
@@ -2418,6 +2424,20 @@ void Suite<Bench, Check>::check_bound_timing() {
     ck_.dec("Q21 BOUND_EID_LO rewritten at each of 32 clocks after BOUND_EN is set again: the new talker passes",
             newer, 32);
     ck_.dec("Q21 and the old one never does", older, 32);
+    // a frame waits in front of its identity while its talker is enabled, wherever the copier stands: the copy is
+    // made in time only when the copier goes round the entries that the image has, and no further
+    const std::uint32_t round = MBX_N_IF * bound_;
+    std::uint32_t in_time = 0;
+    for (std::uint32_t d = 0; d < 2u * round; ++d) {
+        set_bound(0, 0, talker, false);
+        in_time += offer_stalled(available, MBX_CH_ADP_T2_OFFSET, [&] {
+                       b_.idle(d);
+                       wr(en, 1u);
+                       b_.idle(settle);
+                   }).channel == kAdp ? 1u : 0u;
+    }
+    ck_.dec("Q24 a talker enabled while its frame waits is compared after one round of the image's own table", in_time,
+            2u * round);
 }
 
 // The verdict reads the table of the interface the frame arrived on while the
@@ -2425,7 +2445,7 @@ void Suite<Bench, Check>::check_bound_timing() {
 // that interface, every interface's (lane F3 round 4, R530-2-F1).
 template <class Bench, class Check>
 void Suite<Bench, Check>::check_bound_verdict_interface() {
-    const unsigned settle = 16u * MBX_N_IF * MBX_N_BOUND;
+    const unsigned settle = copy_clocks();
     const std::uint64_t talker = 0x0A0B0C0D0E0F1011ull;
     const std::uint64_t other = 0x1112131415161718ull;
     const auto available = mbx_tb::adpdu(0, talker);

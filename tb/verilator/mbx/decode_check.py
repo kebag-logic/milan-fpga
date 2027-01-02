@@ -39,11 +39,12 @@ another one that the generator accepts, so five are built:
                      bound-talker block at an odd multiple of their stride
 
 THE IMAGES (#1431). An image builds the entries that it has streams for, by
-the parameters SOURCES_P and SINKS_P; the contract stays. Four images are
+the parameters SOURCES_P and SINKS_P; the contract stays. Five images are
 built, and every word of an entry that they have not must be a hole:
   nine-and-nine      the tracked contract, nine sources and nine sinks
   two-and-two        the same, two and two
   one-and-two        the same, one source and two sinks
+  one-and-one        the same, one and one: the smallest that can be built
   two-interfaces-five-and-three
                      two interfaces, five sources and three sinks on each
 
@@ -94,8 +95,9 @@ BOUND_REGISTERS = {"BOUND_EID_LO": 0, "BOUND_EID_HI": 1, "BOUND_EN": 2}
 CONTRACTS = ("tree", "two-interfaces", "eight-talkers", "moved-publication", "five-sinks")
 #: The images: the contract of each, its sources and its sinks.
 IMAGES = {"nine-and-nine": ("tree", 9, 9), "two-and-two": ("tree", 2, 2), "one-and-two": ("tree", 1, 2),
+          "one-and-one": ("tree", 1, 1),
           "two-interfaces-five-and-three": ("two-interfaces", 5, 3)}
-PLANTS = 75
+PLANTS = 76
 LEAVES = ("KL_mbx_ring.sv", "KL_mbx_rx.sv", "KL_mbx_tx.sv", "KL_mbx_evt.sv")
 
 
@@ -341,6 +343,9 @@ DEFECTS = (
     Defect("the image's talkers are counted by its sources", "one-and-two",
            r"\(SINKS_P < MBX_N_BOUND_C\) \? SINKS_P", "(SOURCES_P < MBX_N_BOUND_C) ? SOURCES_P", 1,
            ("W", "R", "S", "L1", "L2", "L4", "L7", "P", "Z")),
+    Defect("with one sink its entry is not compared", "one-and-one",
+           r"entry < AW2_C'\(SINKS_P\)", "entry < AW2_C'(SINKS_P > 1 ? SINKS_P : MBX_N_PUB_SINKS_C)", 4,
+           ("W", "R", "S", "L7")),
     Defect("the bench leaves the window's last word out", "tree",
            r"for \(unsigned word = 0; word < WORDS; \+\+word\)", "for (unsigned word = 0; word + 1 < WORDS; ++word)", 3,
            faults=one_word_missing),
@@ -807,7 +812,8 @@ def complete(built: Iterable[str]) -> None:
 
 
 def part(text: str) -> tuple[int, int]:
-    """INDEX/TOTAL as two numbers: INDEX below TOTAL, and TOTAL no more than the contracts."""
+    """INDEX/TOTAL as two numbers: INDEX below TOTAL, and TOTAL no more than the contracts, which are the first runs:
+    so the first run of each part is an unchanged build, whose simulator runtime the other builds of the part use."""
     index, total = map(int, text.split("/"))
     if not 0 <= index < total <= len(CONTRACTS):
         raise ValueError(text)

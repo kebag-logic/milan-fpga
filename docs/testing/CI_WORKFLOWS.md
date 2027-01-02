@@ -693,10 +693,11 @@ the legs took 776, 768 and 763 seconds in the signed local run of 2026-12-29,
 and those are their figures. The first hosted windows replace them.
 
 `mbx` became the eleventh with #1431. In one piece it took 1498 of its 1800
-seconds in hosted run 53259172274, and #1431 adds about 188. Its three legs took
+seconds in hosted run 53259172274, and #1431 adds about 251. Its three legs took
 530, 412 and 464 seconds on four local cores each, which are 737, 573 and 645 at
 the factor 1.39 between that hosted run and the same bench here. Those are their
-figures until hosted runs measure them
+figures until hosted runs measure them. With the last checks of #1431 they took
+522, 362 and 416 seconds on the same cores, so the figures stand
 ([the legs](MAILBOX_CI.md#how-it-works)).
 
 The sweep's eight preflight self-tests run once per head, in the

@@ -307,8 +307,8 @@ def emit_doc(contract: Contract) -> str:
     lines = _intro(contract)
     lines += ["## Registers", "",
               "The counts of sources, sinks and bound-talker entries below are the limit. An entry that the image does "
-              "not have, because it has fewer streams, reads 0 and takes no write; such a write is not counted in "
-              "`BUS_ERR`.", ""]
+              "not have, because it has fewer streams, reads 0 and takes no write; a write with every strobe to it is "
+              "not counted in `BUS_ERR`.", ""]
     lines += _register_section("Global registers", contract.registers,
                                "Byte offsets from the window base.")
     lines += _register_section(

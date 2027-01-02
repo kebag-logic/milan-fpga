@@ -6,17 +6,17 @@
 #   make           - the RTL checks through KL_mbx_wb, then through KL_mbx_axil,
 #                    then the same checks through the control host interface
 #                    wrapper, once per adapter (run-wrap, #1096), and there
-#                    with the entries of three images (run-entries, #1431),
+#                    with the entries of four images (run-entries, #1431),
 #                    then the firmware co-simulation over the real RTL, then the
 #                    same checks on a two-interface variant of the contract
 #                    through both adapters and on the host model (run-if2), then
-#                    seventeen planted RTL defects (one per leaf, one in the
+#                    eighteen planted RTL defects (one per leaf, one in the
 #                    skeleton, one in the filter's tuple, one in the
 #                    publication block, one in the face block, one per
 #                    timing cut of #870, the held frame's of #917, the
 #                    merge's MRP first of #1109, the registered choice and
-#                    occupancy of #1417, and the registered room
-#                    of #1424), each of which must redden the check it names (mutants.py
+#                    occupancy of #1417, the registered room of #1424,
+#                    and a missing entry of #1431), each of which must redden the check it names (mutants.py
 #                    --quick)
 #   make census    - the publication census over milan_datapath as the pinned
 #                    sv2v and Yosys elaborate it (both on PATH, or named by
@@ -25,7 +25,7 @@
 #                    rtl-fast's publication-census job, so it is not in `make`
 #   make mutants   - every planted RTL defect, after both positive controls
 #   make run-decode - the emitted register decode against the contract, every
-#                    word of the window, on five contracts and four images, and its planted
+#                    word of the window, on five contracts and five images, and its planted
 #                    defects (decode_check.py, #1321); part of `make`
 #   make run-dma   - the split placement's record mover (KL_mbx_dma) on its
 #                    own bench (dma_main.cpp)
@@ -150,20 +150,22 @@ run-wrap:
 	./obj_wrap_wb/Vmbx_wrap_wb 0
 	./obj_wrap_axil/Vmbx_wrap_axil 1
 
-# The mailbox with the entries of three images (#1431), inside the wrapper as an
-# image has it: nine sources and nine sinks, two and two, and one source with
-# two sinks, which also shows the two numbers exchanged. The bench gets them
-# from here. sw/litex/test_ctrl_crossing.py holds each config to its own.
+# The mailbox with the entries of four images (#1431), inside the wrapper as an
+# image has it: nine sources and nine sinks, two and two, one source with two
+# sinks, which also shows the two numbers exchanged, and one and one, the
+# smallest that can be built. The bench gets them from here. sw/litex/test_ctrl_crossing.py holds each config to its own.
 ENTRIES_VFLAGS = $(VFLAGS) -GWRAP_P=1 -GSOURCES_P=$(1) -GSINKS_P=$(2) \
   -CFLAGS "-Wall -Wextra -DMBX_TB_WRAPPED=1 -DMBX_TB_SOURCES=$(1) -DMBX_TB_SINKS=$(2)" --Mdir obj_entries_$(1)x$(2)
 run-entries:
 	$(VERILATOR) $(call ENTRIES_VFLAGS,9,9) -GHOST_P=0 -GWRAP_DMA_P=1 $(RTL) sim_main.cpp -o Vmbx_entries
 	$(VERILATOR) $(call ENTRIES_VFLAGS,2,2) -GHOST_P=1 $(RTL) sim_main.cpp -o Vmbx_entries
 	$(VERILATOR) $(call ENTRIES_VFLAGS,1,2) -GHOST_P=0 -GWRAP_DMA_P=1 $(RTL) sim_main.cpp -o Vmbx_entries
+	$(VERILATOR) $(call ENTRIES_VFLAGS,1,1) -GHOST_P=1 $(RTL) sim_main.cpp -o Vmbx_entries
 	@echo "======================================================================"
 	./obj_entries_9x9/Vmbx_entries 0
 	./obj_entries_2x2/Vmbx_entries 1
 	./obj_entries_1x2/Vmbx_entries 0
+	./obj_entries_1x1/Vmbx_entries 1
 
 # Phony, so it runs even when the library is current: a stack changed in a file
 # the library does not depend on is refused all the same.
