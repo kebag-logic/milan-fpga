@@ -3,23 +3,24 @@
 //
 // The register access of KL_mbx at its host port, clock by clock (#1321).
 //
-// A register takes a write at the end of the request's own clock, and a read is
-// decoded one clock after its request. These checks put requests on successive
+// A write is decoded in the clock of its request and done in the next one (#1424), and a
+// read is decoded one clock after its request. These checks put requests on successive
 // clocks, closer than a bus adapter can, and require that no access sees the one
 // before it half done. Each has a verdict of its own:
 //   L1  a register written and read at the next clock gives the new value
 //   L2  writes at every clock each land, in the rising order of the registers and in
 //       the falling one, and the later of two to one register stays
 //   L3  a write that opens, refuses, clears or releases shows in the status read
-//       at the next clock
+//       at the next clock. A GO that is refused and a write with a strobe missing, one
+//       clock apart, count twice
 //   L4  a write asked for in any clock of a reset, or in the last one before it,
 //       is gone after it, and one in the first clock after it lands
-//   L5  irq_o rises two clocks after the write that sets its cause or its enable, and
-//       falls two clocks after the one that clears it. The contract gives no number:
-//       the register changes at the end of the write's clock, and irq_o has a register
-//       behind it. One clock more would be a new stage
+//   L5  irq_o rises three clocks after the write that sets its cause or its enable, and
+//       falls three clocks after the one that clears it. The contract gives no number:
+//       the register changes at the end of the clock after the write's, and irq_o has a
+//       register behind it. One clock more would be a new stage
 //   L6  a MAAP frame that ends with its range is judged by the range as written up
-//       to the clock of its last byte; a write after that byte is too late
+//       to the clock before its last byte; a write in the clock of that byte is too late
 //   L7  a write moves its own register only, whether the others hold zeros or ones and
 //       whether it writes zeros or ones: no word that stores nothing moves a register,
 //       and no stored register moves another. The registers are read after each group
@@ -152,6 +153,12 @@ private:
             write(c.go, c.go_bit);
             write(c.go, c.go_bit);   // refused: the first one holds
             expect_value(BUS_ERR, 1u, "L3 BUS_ERR after a GO at each of two clocks");
+            now_->attempt(number++);
+            b_.reset();
+            write(c.go, c.go_bit);
+            write(c.go, c.go_bit);
+            write(STORED[0].offset, 0u, 0x3u);
+            expect_value(BUS_ERR, 2u, "L3 BUS_ERR after a refused GO and, a clock later, a partial strobe");
         }
         b_.reset();
         now_->attempt(number++);
@@ -212,7 +219,7 @@ private:
         irq_after(4u, true, IRQ_ENABLE, ERR_BIT, 0xFu, "L5 the clocks from the write that gives the enable");
     }
 
-    // irq_o has the other level before this write, and `level` two clocks after its request.
+    // irq_o has the other level before this write, and `level` three clocks after its request.
     void irq_after(unsigned number, bool level, unsigned offset, std::uint32_t value, unsigned strobes,
                    const char* what) {
         now_->attempt(number);
@@ -223,17 +230,18 @@ private:
             b_.tick();
             ++clocks;
         }
-        now_->expect(clocks == 2u, offset, what, clocks, 2u);
+        now_->expect(clocks == 3u, offset, what, clocks, 3u);
         for (int i = 0; i < 4; ++i) b_.tick();
         now_->expect(b_.irq() == level, offset, "L5 irq_o some clocks later", b_.irq(), level);
     }
 
     // One write of the range at each clock around the frame's last byte: it takes the range away, or gives it.
-    // One register stands between the written range and the verdict, the range test's (#1316).
+    // Two registers stand between the write and the range test: the write's own (#1424) and the range's. One more
+    // stands between that test and the verdict (#1316).
     void range_meets_verdict() {
         now_ = &tallies_[5];
         constexpr int AROUND = 6;
-        constexpr int LAST_IN_TIME = 0;   // the clock of the last byte
+        constexpr int LAST_IN_TIME = -1;   // the clock before the last byte
         constexpr std::uint32_t COUNT = 8;
         const int last_byte = probe_beside_write(NO_WRITE, COUNT, COUNT).last_byte;
         now_->expect(last_byte > AROUND, MAAP_COUNT, "L6 the frame's last byte is taken", last_byte > AROUND, 1u);

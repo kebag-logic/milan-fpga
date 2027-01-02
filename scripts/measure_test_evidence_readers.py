@@ -52,6 +52,9 @@ DUT_READER_DISPOSITIONS = {
     "tb/verilator/ctrl_arm_window/run.py":
         "shortened copy; it takes KL_link_guard.sv with a shorter settling time into the build, and refuses a source "
         "without that text; no value is read from it, and the verdicts come from the running simulation",
+    "tb/verilator/zynq_image_rx/run.py":
+        "planted defects (#1421); it puts one of two defects into a copy of milan_datapath.sv, and refuses a source "
+        "without the text it replaces; no value is read from it, and the verdicts come from the running simulation",
     "tb/verilator/ctrl_service_budget/egress_bound.py":
         "structural/derived-bound check (#1121); it reads the terms of the gPTP and control bounds that "
         "sim_trunk.cpp grades, the frame FIFO's depth, the packers' frame limit, the mailbox rings, each engine's "

@@ -375,6 +375,101 @@ module KL_mbx
     end
   end : evt_vectors
 
+  // ---- the register write: decoded at its request, done in the next cycle ----------
+  // A timing cut (#1424): a register's enable is its bit of wr_hit_r, so no path
+  // runs from the bus to it. The write is done in the cycle of its ACK. A read
+  // asked for in that cycle is decoded one later, so it gives the new value.
+  localparam int unsigned WR_TERMS_C = 66;   //! the registers a write acts on
+  logic [WR_TERMS_C-1:0] wr_hit_w;       //! the offset names register k: one-hot, none for a hole
+  logic [WR_TERMS_C-1:0] wr_hit_r;       //! register k is written in this cycle
+  logic                  wr_refused_r;   //! a write with a partial strobe is refused in this cycle
+  logic [31:0]           wr_data_r;      //! the word to write
+  logic [MBX_IF_W_C-1:0] wr_pub_if_r;    //! a publication register's interface
+  logic [PUB_SW_C-1:0]   wr_pub_s_r;     //! its source entry
+  logic [PUB_KW_C-1:0]   wr_pub_k_r;     //! its sink entry
+  logic [MBX_IF_W_C-1:0] wr_face_if_r;   //! a face register's interface
+  logic [FACE_SW_C-1:0]  wr_face_s_r;    //! its source entry
+  logic [FACE_KW_C-1:0]  wr_face_k_r;    //! its sink entry
+  always_comb begin : write_decode
+    wr_hit_w[0] = off_w == AW2_C'(MBX_REG_IRQ_STATUS_C);   // IRQ_STATUS
+    wr_hit_w[1] = off_w == AW2_C'(MBX_REG_IRQ_ENABLE_C);   // IRQ_ENABLE
+    wr_hit_w[2] = off_w == AW2_C'(MBX_REG_TICK_CTL_C);   // TICK_CTL
+    wr_hit_w[3] = off_w == AW2_C'(MBX_REG_OWN_EID_LO_C);   // OWN_EID_LO
+    wr_hit_w[4] = off_w == AW2_C'(MBX_REG_OWN_EID_HI_C);   // OWN_EID_HI
+    wr_hit_w[5] = off_w == AW2_C'(MBX_REG_FILTER_EN_C);   // FILTER_EN
+    wr_hit_w[6] = off_w == AW2_C'(MBX_REG_MAAP_BASE_LO_C);   // MAAP_BASE_LO
+    wr_hit_w[7] = off_w == AW2_C'(MBX_REG_MAAP_BASE_HI_C);   // MAAP_BASE_HI
+    wr_hit_w[8] = off_w == AW2_C'(MBX_REG_MAAP_COUNT_C);   // MAAP_COUNT
+    wr_hit_w[9] = off_w == AW2_C'(MBX_REG_TMR_DEADLINE_C);   // TMR_DEADLINE
+    wr_hit_w[10] = off_w == AW2_C'(MBX_REG_TMR_CMD_C);   // TMR_CMD
+    wr_hit_w[11] = off_w == AW2_C'(MBX_REG_EVT_TAIL_C);   // EVT_TAIL
+    wr_hit_w[12] = off_w == AW2_C'(MBX_CH_BASE_C + 0 * MBX_CH_STRIDE_C + MBX_CH_REG_RX_TAIL_C);   // RX_TAIL of channel 0
+    wr_hit_w[13] = off_w == AW2_C'(MBX_CH_BASE_C + 1 * MBX_CH_STRIDE_C + MBX_CH_REG_RX_TAIL_C);   // RX_TAIL of channel 1
+    wr_hit_w[14] = off_w == AW2_C'(MBX_CH_BASE_C + 2 * MBX_CH_STRIDE_C + MBX_CH_REG_RX_TAIL_C);   // RX_TAIL of channel 2
+    wr_hit_w[15] = off_w == AW2_C'(MBX_CH_BASE_C + 3 * MBX_CH_STRIDE_C + MBX_CH_REG_RX_TAIL_C);   // RX_TAIL of channel 3
+    wr_hit_w[16] = off_w == AW2_C'(MBX_CH_BASE_C + 4 * MBX_CH_STRIDE_C + MBX_CH_REG_RX_TAIL_C);   // RX_TAIL of channel 4
+    wr_hit_w[17] = off_w == AW2_C'(MBX_CH_BASE_C + 0 * MBX_CH_STRIDE_C + MBX_CH_REG_TX_HEAD_C);   // TX_HEAD of channel 0
+    wr_hit_w[18] = off_w == AW2_C'(MBX_CH_BASE_C + 1 * MBX_CH_STRIDE_C + MBX_CH_REG_TX_HEAD_C);   // TX_HEAD of channel 1
+    wr_hit_w[19] = off_w == AW2_C'(MBX_CH_BASE_C + 2 * MBX_CH_STRIDE_C + MBX_CH_REG_TX_HEAD_C);   // TX_HEAD of channel 2
+    wr_hit_w[20] = off_w == AW2_C'(MBX_CH_BASE_C + 3 * MBX_CH_STRIDE_C + MBX_CH_REG_TX_HEAD_C);   // TX_HEAD of channel 3
+    wr_hit_w[21] = off_w == AW2_C'(MBX_CH_BASE_C + 4 * MBX_CH_STRIDE_C + MBX_CH_REG_TX_HEAD_C);   // TX_HEAD of channel 4
+    wr_hit_w[22] = off_w == AW2_C'(MBX_IFF_BASE_C + 0 * MBX_IFF_STRIDE_C + MBX_IFF_REG_OWN_MAC_LO_C);   // OWN_MAC_LO of interface 0
+    wr_hit_w[23] = off_w == AW2_C'(MBX_IFF_BASE_C + 0 * MBX_IFF_STRIDE_C + MBX_IFF_REG_OWN_MAC_HI_C);   // OWN_MAC_HI of interface 0
+    wr_hit_w[24] = pub_at_w && !pub_src_w && !pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_REG_DA_GATE_C);   // DA_GATE
+    wr_hit_w[25] = pub_at_w && !pub_src_w && !pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_REG_LICENCE_C);   // LICENCE
+    wr_hit_w[26] = pub_at_w && !pub_src_w && !pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_REG_IDLE_SLOPE_C);   // IDLE_SLOPE
+    wr_hit_w[27] = pub_at_w && !pub_src_w && !pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_REG_SR_DOMAIN_C);   // SR_DOMAIN
+    wr_hit_w[28] = pub_at_w && !pub_src_w && !pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_REG_TALKER_DECL_C);   // TALKER_DECL
+    wr_hit_w[29] = pub_at_w && pub_src_w && pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_LO_C);   // SRC_SID_LO
+    wr_hit_w[30] = pub_at_w && pub_src_w && pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_HI_C);   // SRC_SID_HI
+    wr_hit_w[31] = pub_at_w && pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_LO_C);   // SID_LO
+    wr_hit_w[32] = pub_at_w && pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_HI_C);   // SID_HI
+    wr_hit_w[33] = pub_at_w && pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_BINDING_C);   // BINDING
+    wr_hit_w[34] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_CTRL_C);   // F_CTRL
+    wr_hit_w[35] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_ENTITY_C);   // F_ENTITY
+    wr_hit_w[36] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_CLOCK_C);   // F_CLOCK
+    wr_hit_w[37] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_AECP_C);   // F_AECP
+    wr_hit_w[38] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_RESTORE_C);   // F_RESTORE
+    wr_hit_w[39] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_NVM_C);   // F_NVM
+    wr_hit_w[40] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_COMMIT_C);   // F_COMMIT
+    wr_hit_w[41] = face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_PT_OFFSET_C);   // F_PT_OFFSET
+    wr_hit_w[42] = face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_LO_C);   // F_FMT_OUT_LO
+    wr_hit_w[43] = face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_HI_C);   // F_FMT_OUT_HI
+    wr_hit_w[44] = face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_SRC_VALID_C);   // F_SRC_VALID
+    wr_hit_w[45] = face_at_w && face_area_w == 2'd2 && face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_LO_C);   // F_FMT_IN_LO
+    wr_hit_w[46] = face_at_w && face_area_w == 2'd2 && face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_HI_C);   // F_FMT_IN_HI
+    wr_hit_w[47] = face_at_w && face_area_w == 2'd2 && face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_SNK_VALID_C);   // F_SNK_VALID
+    wr_hit_w[48] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_CTR_REQ_C);   // CTR_REQ
+    wr_hit_w[49] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_CTR_WORD_C);   // CTR_WORD
+    wr_hit_w[50] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_CTR_CMD_C);   // CTR_CMD
+    wr_hit_w[51] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_REQ_C);   // AMAP_REQ
+    wr_hit_w[52] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_PAGE_C);   // AMAP_PAGE
+    wr_hit_w[53] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_CMD_C);   // AMAP_CMD
+    wr_hit_w[54] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_REQ_C);   // EDIT_REQ
+    wr_hit_w[55] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_BEAT_C);   // EDIT_BEAT
+    wr_hit_w[56] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_LO_C);   // EDIT_RECORD_LO
+    wr_hit_w[57] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_HI_C);   // EDIT_RECORD_HI
+    wr_hit_w[58] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_LO_C);   // EDIT_VALUE_LO
+    wr_hit_w[59] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_HI_C);   // EDIT_VALUE_HI
+    wr_hit_w[60] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_CMD_C);   // EDIT_CMD
+    wr_hit_w[61] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_REQ_C);   // GSI_REQ
+    wr_hit_w[62] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_SEL_C);   // GSI_SEL
+    wr_hit_w[63] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_LO_C);   // GSI_PROP_LO
+    wr_hit_w[64] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_HI_C);   // GSI_PROP_HI
+    wr_hit_w[65] = face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_CMD_C);   // GSI_CMD
+  end : write_decode
+  always_ff @(posedge clk_i) begin : write_request
+    wr_hit_r     <= (rst_n && wr_w) ? wr_hit_w : '0;
+    wr_refused_r <= rst_n && refused_w;
+    wr_data_r    <= host_wdata_i;
+    wr_pub_if_r  <= pub_if_w;
+    wr_pub_s_r   <= pub_s_w;
+    wr_pub_k_r   <= pub_k_w;
+    wr_face_if_r <= face_if_w;
+    wr_face_s_r  <= face_s_w;
+    wr_face_k_r  <= face_k_w;
+  end : write_request
+
   // ---- the face block's storage: the firmware writes it, the datapath reads it ---------
   logic [0:0] face_f_ctrl_r [MBX_N_IF_C];   //! F_CTRL per interface
   logic [23:0] face_f_entity_r [MBX_N_IF_C];   //! F_ENTITY per interface
@@ -432,43 +527,11 @@ module KL_mbx
   logic face_refused_w;   //! a write that would move a held value, refused and counted
   always_comb begin : face_refusal
     face_refused_w = 1'b0;
-    if (wr_w && fw_busy_r[face_if_w] && ((face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_CTRL_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_ENTITY_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_CLOCK_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_AECP_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_RESTORE_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_NVM_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_COMMIT_C))
-        || (face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_PT_OFFSET_C))
-        || (face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_LO_C))
-        || (face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_HI_C))
-        || (face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_SRC_VALID_C))
-        || (face_at_w && face_area_w == 2'd2 && face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_LO_C))
-        || (face_at_w && face_area_w == 2'd2 && face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_HI_C))
-        || (face_at_w && face_area_w == 2'd2 && face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_SNK_VALID_C))))
-      face_refused_w = 1'b1;
-    if (wr_w && ctr_busy_r[face_if_w] && ((face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_CTR_REQ_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_CTR_WORD_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_CTR_CMD_C))))
-      face_refused_w = 1'b1;
-    if (wr_w && amap_busy_r[face_if_w] && ((face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_REQ_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_PAGE_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_CMD_C))))
-      face_refused_w = 1'b1;
-    if (wr_w && edit_busy_r[face_if_w] && ((face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_REQ_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_BEAT_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_LO_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_HI_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_LO_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_HI_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_CMD_C))))
-      face_refused_w = 1'b1;
-    if (wr_w && gsi_busy_r[face_if_w] && ((face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_REQ_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_SEL_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_LO_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_HI_C))
-        || (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_CMD_C))))
-      face_refused_w = 1'b1;
+    if (fw_busy_r[wr_face_if_r] && |wr_hit_r[47:34]) face_refused_w = 1'b1;
+    if (ctr_busy_r[wr_face_if_r] && |wr_hit_r[50:48]) face_refused_w = 1'b1;
+    if (amap_busy_r[wr_face_if_r] && |wr_hit_r[53:51]) face_refused_w = 1'b1;
+    if (edit_busy_r[wr_face_if_r] && |wr_hit_r[60:54]) face_refused_w = 1'b1;
+    if (gsi_busy_r[wr_face_if_r] && |wr_hit_r[65:61]) face_refused_w = 1'b1;
   end : face_refusal
 
   always_ff @(posedge clk_i) begin : face_write
@@ -506,61 +569,61 @@ module KL_mbx
           face_f_snk_valid_r[i][k] <= '0;
         end
       end
-    end else if (wr_w && face_at_w && !face_refused_w) begin
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_CTRL_C))
-        face_f_ctrl_r[face_if_w] <= 1'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_CTRL_READY_LSB_C, MBX_F_CTRL_READY_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_ENTITY_C))
-        face_f_entity_r[face_if_w] <= 24'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_ENTITY_CUR_CONFIG_LSB_C, MBX_F_ENTITY_CUR_CONFIG_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_ENTITY_IDENTIFY_LSB_C, MBX_F_ENTITY_IDENTIFY_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_CLOCK_C))
-        face_f_clock_r[face_if_w] <= 16'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_CLOCK_SOURCE_INDEX_LSB_C, MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_AECP_C))
-        face_f_aecp_r[face_if_w] <= 2'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_AECP_LOCK_HELD_LSB_C, MBX_F_AECP_LOCK_HELD_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_AECP_DYN_DIRTY_LSB_C, MBX_F_AECP_DYN_DIRTY_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_RESTORE_C))
-        face_f_restore_r[face_if_w] <= 14'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_BUSY_LSB_C, MBX_F_RESTORE_BUSY_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_DONE_LSB_C, MBX_F_RESTORE_DONE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_FAIL_LSB_C, MBX_F_RESTORE_FAIL_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_BLANK_LSB_C, MBX_F_RESTORE_BLANK_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_CLOSED_LSB_C, MBX_F_RESTORE_CLOSED_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_RB_LSB_C, MBX_F_RESTORE_RB_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_RS_CAUSE_LSB_C, MBX_F_RESTORE_RS_CAUSE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_CAUSE_LSB_C, MBX_F_RESTORE_CAUSE_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_NVM_C))
-        face_f_nvm_r[face_if_w] <= 12'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_BACKED_LSB_C, MBX_F_NVM_BACKED_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_ALARM_LSB_C, MBX_F_NVM_ALARM_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_DIRTY_LSB_C, MBX_F_NVM_DIRTY_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_STALE_LSB_C, MBX_F_NVM_STALE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_PEND_LSB_C, MBX_F_NVM_PEND_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_IMG_VALID_LSB_C, MBX_F_NVM_IMG_VALID_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_OWED_LSB_C, MBX_F_NVM_OWED_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_VERDICT_LSB_C, MBX_F_NVM_VERDICT_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_CTR_REQ_C))
-        face_ctr_req_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_CTR_REQ_TYPE_LSB_C, MBX_CTR_REQ_TYPE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_CTR_REQ_INDEX_LSB_C, MBX_CTR_REQ_INDEX_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_CTR_WORD_C))
-        face_ctr_word_r[face_if_w] <= 6'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_CTR_WORD_WORD_LSB_C, MBX_CTR_WORD_WORD_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_REQ_C))
-        face_amap_req_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_AMAP_REQ_TYPE_LSB_C, MBX_AMAP_REQ_TYPE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_AMAP_REQ_INDEX_LSB_C, MBX_AMAP_REQ_INDEX_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_PAGE_C))
-        face_amap_page_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_AMAP_PAGE_MAP_INDEX_LSB_C, MBX_AMAP_PAGE_MAP_INDEX_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_AMAP_PAGE_SEL_LSB_C, MBX_AMAP_PAGE_SEL_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_AMAP_PAGE_REC_LSB_C, MBX_AMAP_PAGE_REC_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_REQ_C))
-        face_edit_req_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_REQ_TYPE_LSB_C, MBX_EDIT_REQ_TYPE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_REQ_INDEX_LSB_C, MBX_EDIT_REQ_INDEX_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_BEAT_C))
-        face_edit_beat_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_BEAT_PHASE_LSB_C, MBX_EDIT_BEAT_PHASE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_BEAT_REMOVE_LSB_C, MBX_EDIT_BEAT_REMOVE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_BEAT_REC_LSB_C, MBX_EDIT_BEAT_REC_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_BEAT_COUNT_LSB_C, MBX_EDIT_BEAT_COUNT_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_LO_C))
-        face_edit_record_lo_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_RECORD_LO_RECORD_LSB_C, MBX_EDIT_RECORD_LO_RECORD_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_RECORD_HI_C))
-        face_edit_record_hi_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_RECORD_HI_RECORD_LSB_C, MBX_EDIT_RECORD_HI_RECORD_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_LO_C))
-        face_edit_value_lo_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_VALUE_LO_VALUE_LSB_C, MBX_EDIT_VALUE_LO_VALUE_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_VALUE_HI_C))
-        face_edit_value_hi_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_VALUE_HI_VALUE_LSB_C, MBX_EDIT_VALUE_HI_VALUE_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_REQ_C))
-        face_gsi_req_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_GSI_REQ_TYPE_LSB_C, MBX_GSI_REQ_TYPE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_GSI_REQ_INDEX_LSB_C, MBX_GSI_REQ_INDEX_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_SEL_C))
-        face_gsi_sel_r[face_if_w] <= 16'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_GSI_SEL_KIND_LSB_C, MBX_GSI_SEL_KIND_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_GSI_SEL_SEL_LSB_C, MBX_GSI_SEL_SEL_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_GSI_SEL_ORD_LSB_C, MBX_GSI_SEL_ORD_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_LO_C))
-        face_gsi_prop_lo_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_GSI_PROP_LO_FMT_LSB_C, MBX_GSI_PROP_LO_FMT_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_PROP_HI_C))
-        face_gsi_prop_hi_r[face_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_GSI_PROP_HI_FMT_LSB_C, MBX_GSI_PROP_HI_FMT_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_PT_OFFSET_C))
-        face_f_pt_offset_r[face_if_w][face_s_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_PT_OFFSET_NS_LSB_C, MBX_F_PT_OFFSET_NS_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_LO_C))
-        face_f_fmt_out_lo_r[face_if_w][face_s_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_FMT_OUT_LO_FMT_LSB_C, MBX_F_FMT_OUT_LO_FMT_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_FMT_OUT_HI_C))
-        face_f_fmt_out_hi_r[face_if_w][face_s_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_FMT_OUT_HI_FMT_LSB_C, MBX_F_FMT_OUT_HI_FMT_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd1 && face_reg_w == AW2_C'(MBX_FACE_SRC_REG_F_SRC_VALID_C))
-        face_f_src_valid_r[face_if_w][face_s_w] <= 2'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_SRC_VALID_PT_OFFSET_LSB_C, MBX_F_SRC_VALID_PT_OFFSET_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_SRC_VALID_FMT_OUT_LSB_C, MBX_F_SRC_VALID_FMT_OUT_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd2 && face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_LO_C))
-        face_f_fmt_in_lo_r[face_if_w][face_k_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_FMT_IN_LO_FMT_LSB_C, MBX_F_FMT_IN_LO_FMT_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd2 && face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_FMT_IN_HI_C))
-        face_f_fmt_in_hi_r[face_if_w][face_k_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_FMT_IN_HI_FMT_LSB_C, MBX_F_FMT_IN_HI_FMT_WIDTH_C)));
-      if (face_at_w && face_area_w == 2'd2 && face_reg_w == AW2_C'(MBX_FACE_SNK_REG_F_SNK_VALID_C))
-        face_f_snk_valid_r[face_if_w][face_k_w] <= 1'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_F_SNK_VALID_FMT_IN_LSB_C, MBX_F_SNK_VALID_FMT_IN_WIDTH_C)));
+    end else if (!face_refused_w) begin
+      if (wr_hit_r[34])
+        face_f_ctrl_r[wr_face_if_r] <= 1'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_CTRL_READY_LSB_C, MBX_F_CTRL_READY_WIDTH_C)));
+      if (wr_hit_r[35])
+        face_f_entity_r[wr_face_if_r] <= 24'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_ENTITY_CUR_CONFIG_LSB_C, MBX_F_ENTITY_CUR_CONFIG_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_ENTITY_IDENTIFY_LSB_C, MBX_F_ENTITY_IDENTIFY_WIDTH_C)));
+      if (wr_hit_r[36])
+        face_f_clock_r[wr_face_if_r] <= 16'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_CLOCK_SOURCE_INDEX_LSB_C, MBX_F_CLOCK_SOURCE_INDEX_WIDTH_C)));
+      if (wr_hit_r[37])
+        face_f_aecp_r[wr_face_if_r] <= 2'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_AECP_LOCK_HELD_LSB_C, MBX_F_AECP_LOCK_HELD_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_AECP_DYN_DIRTY_LSB_C, MBX_F_AECP_DYN_DIRTY_WIDTH_C)));
+      if (wr_hit_r[38])
+        face_f_restore_r[wr_face_if_r] <= 14'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_BUSY_LSB_C, MBX_F_RESTORE_BUSY_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_DONE_LSB_C, MBX_F_RESTORE_DONE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_FAIL_LSB_C, MBX_F_RESTORE_FAIL_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_BLANK_LSB_C, MBX_F_RESTORE_BLANK_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_CLOSED_LSB_C, MBX_F_RESTORE_CLOSED_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_RB_LSB_C, MBX_F_RESTORE_RB_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_RS_CAUSE_LSB_C, MBX_F_RESTORE_RS_CAUSE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_RESTORE_CAUSE_LSB_C, MBX_F_RESTORE_CAUSE_WIDTH_C)));
+      if (wr_hit_r[39])
+        face_f_nvm_r[wr_face_if_r] <= 12'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_BACKED_LSB_C, MBX_F_NVM_BACKED_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_ALARM_LSB_C, MBX_F_NVM_ALARM_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_DIRTY_LSB_C, MBX_F_NVM_DIRTY_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_STALE_LSB_C, MBX_F_NVM_STALE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_PEND_LSB_C, MBX_F_NVM_PEND_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_IMG_VALID_LSB_C, MBX_F_NVM_IMG_VALID_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_OWED_LSB_C, MBX_F_NVM_OWED_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_NVM_VERDICT_LSB_C, MBX_F_NVM_VERDICT_WIDTH_C)));
+      if (wr_hit_r[48])
+        face_ctr_req_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_CTR_REQ_TYPE_LSB_C, MBX_CTR_REQ_TYPE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_CTR_REQ_INDEX_LSB_C, MBX_CTR_REQ_INDEX_WIDTH_C)));
+      if (wr_hit_r[49])
+        face_ctr_word_r[wr_face_if_r] <= 6'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_CTR_WORD_WORD_LSB_C, MBX_CTR_WORD_WORD_WIDTH_C)));
+      if (wr_hit_r[51])
+        face_amap_req_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_AMAP_REQ_TYPE_LSB_C, MBX_AMAP_REQ_TYPE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_AMAP_REQ_INDEX_LSB_C, MBX_AMAP_REQ_INDEX_WIDTH_C)));
+      if (wr_hit_r[52])
+        face_amap_page_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_AMAP_PAGE_MAP_INDEX_LSB_C, MBX_AMAP_PAGE_MAP_INDEX_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_AMAP_PAGE_SEL_LSB_C, MBX_AMAP_PAGE_SEL_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_AMAP_PAGE_REC_LSB_C, MBX_AMAP_PAGE_REC_WIDTH_C)));
+      if (wr_hit_r[54])
+        face_edit_req_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_REQ_TYPE_LSB_C, MBX_EDIT_REQ_TYPE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_REQ_INDEX_LSB_C, MBX_EDIT_REQ_INDEX_WIDTH_C)));
+      if (wr_hit_r[55])
+        face_edit_beat_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_BEAT_PHASE_LSB_C, MBX_EDIT_BEAT_PHASE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_BEAT_REMOVE_LSB_C, MBX_EDIT_BEAT_REMOVE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_BEAT_REC_LSB_C, MBX_EDIT_BEAT_REC_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_BEAT_COUNT_LSB_C, MBX_EDIT_BEAT_COUNT_WIDTH_C)));
+      if (wr_hit_r[56])
+        face_edit_record_lo_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_RECORD_LO_RECORD_LSB_C, MBX_EDIT_RECORD_LO_RECORD_WIDTH_C)));
+      if (wr_hit_r[57])
+        face_edit_record_hi_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_RECORD_HI_RECORD_LSB_C, MBX_EDIT_RECORD_HI_RECORD_WIDTH_C)));
+      if (wr_hit_r[58])
+        face_edit_value_lo_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_VALUE_LO_VALUE_LSB_C, MBX_EDIT_VALUE_LO_VALUE_WIDTH_C)));
+      if (wr_hit_r[59])
+        face_edit_value_hi_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_EDIT_VALUE_HI_VALUE_LSB_C, MBX_EDIT_VALUE_HI_VALUE_WIDTH_C)));
+      if (wr_hit_r[61])
+        face_gsi_req_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_GSI_REQ_TYPE_LSB_C, MBX_GSI_REQ_TYPE_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_GSI_REQ_INDEX_LSB_C, MBX_GSI_REQ_INDEX_WIDTH_C)));
+      if (wr_hit_r[62])
+        face_gsi_sel_r[wr_face_if_r] <= 16'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_GSI_SEL_KIND_LSB_C, MBX_GSI_SEL_KIND_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_GSI_SEL_SEL_LSB_C, MBX_GSI_SEL_SEL_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_GSI_SEL_ORD_LSB_C, MBX_GSI_SEL_ORD_WIDTH_C)));
+      if (wr_hit_r[63])
+        face_gsi_prop_lo_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_GSI_PROP_LO_FMT_LSB_C, MBX_GSI_PROP_LO_FMT_WIDTH_C)));
+      if (wr_hit_r[64])
+        face_gsi_prop_hi_r[wr_face_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_GSI_PROP_HI_FMT_LSB_C, MBX_GSI_PROP_HI_FMT_WIDTH_C)));
+      if (wr_hit_r[41])
+        face_f_pt_offset_r[wr_face_if_r][wr_face_s_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_PT_OFFSET_NS_LSB_C, MBX_F_PT_OFFSET_NS_WIDTH_C)));
+      if (wr_hit_r[42])
+        face_f_fmt_out_lo_r[wr_face_if_r][wr_face_s_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_FMT_OUT_LO_FMT_LSB_C, MBX_F_FMT_OUT_LO_FMT_WIDTH_C)));
+      if (wr_hit_r[43])
+        face_f_fmt_out_hi_r[wr_face_if_r][wr_face_s_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_FMT_OUT_HI_FMT_LSB_C, MBX_F_FMT_OUT_HI_FMT_WIDTH_C)));
+      if (wr_hit_r[44])
+        face_f_src_valid_r[wr_face_if_r][wr_face_s_r] <= 2'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_SRC_VALID_PT_OFFSET_LSB_C, MBX_F_SRC_VALID_PT_OFFSET_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_F_SRC_VALID_FMT_OUT_LSB_C, MBX_F_SRC_VALID_FMT_OUT_WIDTH_C)));
+      if (wr_hit_r[45])
+        face_f_fmt_in_lo_r[wr_face_if_r][wr_face_k_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_FMT_IN_LO_FMT_LSB_C, MBX_F_FMT_IN_LO_FMT_WIDTH_C)));
+      if (wr_hit_r[46])
+        face_f_fmt_in_hi_r[wr_face_if_r][wr_face_k_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_FMT_IN_HI_FMT_LSB_C, MBX_F_FMT_IN_HI_FMT_WIDTH_C)));
+      if (wr_hit_r[47])
+        face_f_snk_valid_r[wr_face_if_r][wr_face_k_r] <= 1'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_F_SNK_VALID_FMT_IN_LSB_C, MBX_F_SNK_VALID_FMT_IN_WIDTH_C)));
     end
   end : face_write
 
@@ -572,8 +635,8 @@ module KL_mbx
       for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
         if (fw_ack_p_i[i]) fw_busy_r[i] <= 1'b0;
       end
-      if (wr_w && !face_refused_w && face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_F_COMMIT_C) && mbx_field_f(host_wdata_i, MBX_F_COMMIT_GO_LSB_C, MBX_F_COMMIT_GO_WIDTH_C) != 0)
-        fw_busy_r[face_if_w] <= 1'b1;
+      if (wr_hit_r[40] && !face_refused_w && mbx_field_f(wr_data_r, MBX_F_COMMIT_GO_LSB_C, MBX_F_COMMIT_GO_WIDTH_C) != 0)
+        fw_busy_r[wr_face_if_r] <= 1'b1;
     end
   end : face_commit
 
@@ -604,12 +667,12 @@ module KL_mbx
           ctr_wait_r[i] <= ctr_wait_r[i] + 16'd1;
         end
       end
-      if (wr_w && !face_refused_w && face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_CTR_CMD_C) && mbx_field_f(host_wdata_i, MBX_CTR_CMD_GO_LSB_C, MBX_CTR_CMD_GO_WIDTH_C) != 0) begin
-        ctr_busy_r[face_if_w] <= 1'b1;
-        ctr_done_r[face_if_w] <= 1'b0;
-        ctr_tmo_r[face_if_w]  <= 1'b0;
-        ctr_tag_r[face_if_w]  <= ctr_tag_r[face_if_w] + MBX_CTR_STATUS_TAG_WIDTH_C'(1);
-        ctr_wait_r[face_if_w] <= '0;
+      if (wr_hit_r[50] && !face_refused_w && mbx_field_f(wr_data_r, MBX_CTR_CMD_GO_LSB_C, MBX_CTR_CMD_GO_WIDTH_C) != 0) begin
+        ctr_busy_r[wr_face_if_r] <= 1'b1;
+        ctr_done_r[wr_face_if_r] <= 1'b0;
+        ctr_tmo_r[wr_face_if_r]  <= 1'b0;
+        ctr_tag_r[wr_face_if_r]  <= ctr_tag_r[wr_face_if_r] + MBX_CTR_STATUS_TAG_WIDTH_C'(1);
+        ctr_wait_r[wr_face_if_r] <= '0;
       end
     end
   end : win_ctr
@@ -641,12 +704,12 @@ module KL_mbx
           amap_wait_r[i] <= amap_wait_r[i] + 16'd1;
         end
       end
-      if (wr_w && !face_refused_w && face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_AMAP_CMD_C) && mbx_field_f(host_wdata_i, MBX_AMAP_CMD_GO_LSB_C, MBX_AMAP_CMD_GO_WIDTH_C) != 0) begin
-        amap_busy_r[face_if_w] <= 1'b1;
-        amap_done_r[face_if_w] <= 1'b0;
-        amap_tmo_r[face_if_w]  <= 1'b0;
-        amap_tag_r[face_if_w]  <= amap_tag_r[face_if_w] + MBX_AMAP_STATUS_TAG_WIDTH_C'(1);
-        amap_wait_r[face_if_w] <= '0;
+      if (wr_hit_r[53] && !face_refused_w && mbx_field_f(wr_data_r, MBX_AMAP_CMD_GO_LSB_C, MBX_AMAP_CMD_GO_WIDTH_C) != 0) begin
+        amap_busy_r[wr_face_if_r] <= 1'b1;
+        amap_done_r[wr_face_if_r] <= 1'b0;
+        amap_tmo_r[wr_face_if_r]  <= 1'b0;
+        amap_tag_r[wr_face_if_r]  <= amap_tag_r[wr_face_if_r] + MBX_AMAP_STATUS_TAG_WIDTH_C'(1);
+        amap_wait_r[wr_face_if_r] <= '0;
       end
     end
   end : win_amap
@@ -678,12 +741,12 @@ module KL_mbx
           edit_wait_r[i] <= edit_wait_r[i] + 16'd1;
         end
       end
-      if (wr_w && !face_refused_w && face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_EDIT_CMD_C) && mbx_field_f(host_wdata_i, MBX_EDIT_CMD_GO_LSB_C, MBX_EDIT_CMD_GO_WIDTH_C) != 0) begin
-        edit_busy_r[face_if_w] <= 1'b1;
-        edit_done_r[face_if_w] <= 1'b0;
-        edit_tmo_r[face_if_w]  <= 1'b0;
-        edit_tag_r[face_if_w]  <= edit_tag_r[face_if_w] + MBX_EDIT_STATUS_TAG_WIDTH_C'(1);
-        edit_wait_r[face_if_w] <= '0;
+      if (wr_hit_r[60] && !face_refused_w && mbx_field_f(wr_data_r, MBX_EDIT_CMD_GO_LSB_C, MBX_EDIT_CMD_GO_WIDTH_C) != 0) begin
+        edit_busy_r[wr_face_if_r] <= 1'b1;
+        edit_done_r[wr_face_if_r] <= 1'b0;
+        edit_tmo_r[wr_face_if_r]  <= 1'b0;
+        edit_tag_r[wr_face_if_r]  <= edit_tag_r[wr_face_if_r] + MBX_EDIT_STATUS_TAG_WIDTH_C'(1);
+        edit_wait_r[wr_face_if_r] <= '0;
       end
     end
   end : win_edit
@@ -715,12 +778,12 @@ module KL_mbx
           gsi_wait_r[i] <= gsi_wait_r[i] + 16'd1;
         end
       end
-      if (wr_w && !face_refused_w && face_at_w && face_area_w == 2'd0 && face_reg_w == AW2_C'(MBX_FACE_REG_GSI_CMD_C) && mbx_field_f(host_wdata_i, MBX_GSI_CMD_GO_LSB_C, MBX_GSI_CMD_GO_WIDTH_C) != 0) begin
-        gsi_busy_r[face_if_w] <= 1'b1;
-        gsi_done_r[face_if_w] <= 1'b0;
-        gsi_tmo_r[face_if_w]  <= 1'b0;
-        gsi_tag_r[face_if_w]  <= gsi_tag_r[face_if_w] + MBX_GSI_STATUS_TAG_WIDTH_C'(1);
-        gsi_wait_r[face_if_w] <= '0;
+      if (wr_hit_r[65] && !face_refused_w && mbx_field_f(wr_data_r, MBX_GSI_CMD_GO_LSB_C, MBX_GSI_CMD_GO_WIDTH_C) != 0) begin
+        gsi_busy_r[wr_face_if_r] <= 1'b1;
+        gsi_done_r[wr_face_if_r] <= 1'b0;
+        gsi_tmo_r[wr_face_if_r]  <= 1'b0;
+        gsi_tag_r[wr_face_if_r]  <= gsi_tag_r[wr_face_if_r] + MBX_GSI_STATUS_TAG_WIDTH_C'(1);
+        gsi_wait_r[wr_face_if_r] <= '0;
       end
     end
   end : win_gsi
@@ -814,7 +877,7 @@ module KL_mbx
   logic [31:0] gm_hi_snap_r  [MBX_N_IF_C];     //! GM_HI, snapshot taken by a GM_LO read
   logic [7:0]  domain_snap_r [MBX_N_IF_C];     //! DOMAIN, snapshot taken by a GM_LO read
 
-  assign tmr_cmd_p_w = wr_w && (off_w == AW2_C'(MBX_REG_TMR_CMD_C));
+  assign tmr_cmd_p_w = wr_hit_r[10];
 
   always_ff @(posedge clk_i) begin : host_write
     if (!rst_n) begin
@@ -841,38 +904,33 @@ module KL_mbx
         own_mac_hi_r[i] <= '0;
       end
     end else begin
-      if (wr_w && off_w == AW2_C'(MBX_REG_IRQ_ENABLE_C)) irq_enable_r <= host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_IRQ_ENABLE_RX_LSB_C, MBX_IRQ_ENABLE_RX_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_IRQ_ENABLE_EVT_LSB_C, MBX_IRQ_ENABLE_EVT_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_IRQ_ENABLE_ERR_LSB_C, MBX_IRQ_ENABLE_ERR_WIDTH_C));
-      if (wr_w && off_w == AW2_C'(MBX_REG_TICK_CTL_C)) tick_ctl_r <= host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_TICK_CTL_EN_LSB_C, MBX_TICK_CTL_EN_WIDTH_C));
-      if (wr_w && off_w == AW2_C'(MBX_REG_OWN_EID_LO_C)) own_eid_lo_r <= host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_OWN_EID_LO_EID_LSB_C, MBX_OWN_EID_LO_EID_WIDTH_C));
-      if (wr_w && off_w == AW2_C'(MBX_REG_OWN_EID_HI_C)) own_eid_hi_r <= host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_OWN_EID_HI_EID_LSB_C, MBX_OWN_EID_HI_EID_WIDTH_C));
-      if (wr_w && off_w == AW2_C'(MBX_REG_FILTER_EN_C)) filter_en_r <= host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_FILTER_EN_OPEN_LSB_C, MBX_FILTER_EN_OPEN_WIDTH_C));
-      if (wr_w && off_w == AW2_C'(MBX_REG_MAAP_BASE_LO_C)) maap_base_lo_r <= host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_MAAP_BASE_LO_ADDR_LSB_C, MBX_MAAP_BASE_LO_ADDR_WIDTH_C));
-      if (wr_w && off_w == AW2_C'(MBX_REG_MAAP_BASE_HI_C)) maap_base_hi_r <= host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_MAAP_BASE_HI_ADDR_LSB_C, MBX_MAAP_BASE_HI_ADDR_WIDTH_C));
-      if (wr_w && off_w == AW2_C'(MBX_REG_MAAP_COUNT_C)) maap_count_r <= host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_MAAP_COUNT_COUNT_LSB_C, MBX_MAAP_COUNT_COUNT_WIDTH_C));
-      if (wr_w && off_w == AW2_C'(MBX_REG_TMR_DEADLINE_C)) tmr_deadline_r <= host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_TMR_DEADLINE_MS_LSB_C, MBX_TMR_DEADLINE_MS_WIDTH_C));
-      if (wr_w && off_w == AW2_C'(MBX_REG_EVT_TAIL_C)) evt_tail_r <= host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_EVT_TAIL_WORDS_LSB_C, MBX_EVT_TAIL_WORDS_WIDTH_C));
+      if (wr_hit_r[1]) irq_enable_r <= wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_IRQ_ENABLE_RX_LSB_C, MBX_IRQ_ENABLE_RX_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_IRQ_ENABLE_EVT_LSB_C, MBX_IRQ_ENABLE_EVT_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_IRQ_ENABLE_ERR_LSB_C, MBX_IRQ_ENABLE_ERR_WIDTH_C));
+      if (wr_hit_r[2]) tick_ctl_r <= wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_TICK_CTL_EN_LSB_C, MBX_TICK_CTL_EN_WIDTH_C));
+      if (wr_hit_r[3]) own_eid_lo_r <= wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_OWN_EID_LO_EID_LSB_C, MBX_OWN_EID_LO_EID_WIDTH_C));
+      if (wr_hit_r[4]) own_eid_hi_r <= wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_OWN_EID_HI_EID_LSB_C, MBX_OWN_EID_HI_EID_WIDTH_C));
+      if (wr_hit_r[5]) filter_en_r <= wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_FILTER_EN_OPEN_LSB_C, MBX_FILTER_EN_OPEN_WIDTH_C));
+      if (wr_hit_r[6]) maap_base_lo_r <= wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_MAAP_BASE_LO_ADDR_LSB_C, MBX_MAAP_BASE_LO_ADDR_WIDTH_C));
+      if (wr_hit_r[7]) maap_base_hi_r <= wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_MAAP_BASE_HI_ADDR_LSB_C, MBX_MAAP_BASE_HI_ADDR_WIDTH_C));
+      if (wr_hit_r[8]) maap_count_r <= wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_MAAP_COUNT_COUNT_LSB_C, MBX_MAAP_COUNT_COUNT_WIDTH_C));
+      if (wr_hit_r[9]) tmr_deadline_r <= wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_TMR_DEADLINE_MS_LSB_C, MBX_TMR_DEADLINE_MS_WIDTH_C));
+      if (wr_hit_r[11]) evt_tail_r <= wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_EVT_TAIL_WORDS_LSB_C, MBX_EVT_TAIL_WORDS_WIDTH_C));
       for (int c = 0; c < int'(MBX_N_CH_C); c++) begin
-        if (wr_w && off_w == AW2_C'(MBX_CH_BASE_C + c * MBX_CH_STRIDE_C + MBX_CH_REG_RX_TAIL_C))
-          rx_tail_r[c] <= 16'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_RX_TAIL_WORDS_LSB_C, MBX_RX_TAIL_WORDS_WIDTH_C)));
-        if (wr_w && off_w == AW2_C'(MBX_CH_BASE_C + c * MBX_CH_STRIDE_C + MBX_CH_REG_TX_HEAD_C))
-          tx_head_r[c] <= 16'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_TX_HEAD_WORDS_LSB_C, MBX_TX_HEAD_WORDS_WIDTH_C)));
+        if (wr_hit_r[12 + c]) rx_tail_r[c] <= 16'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_RX_TAIL_WORDS_LSB_C, MBX_RX_TAIL_WORDS_WIDTH_C)));
+        if (wr_hit_r[17 + c]) tx_head_r[c] <= 16'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_TX_HEAD_WORDS_LSB_C, MBX_TX_HEAD_WORDS_WIDTH_C)));
       end
       // a refusal or a drop sets ERR; a write of 1 clears it; a set wins
-      if (rx_err_p_w || tx_err_p_w || tmr_bad_p_w || refused_w || face_refused_w) err_r <= 1'b1;
-      else if (wr_w && off_w == AW2_C'(MBX_REG_IRQ_STATUS_C)
-               && mbx_field_f(host_wdata_i, MBX_IRQ_STATUS_ERR_LSB_C, MBX_IRQ_STATUS_ERR_WIDTH_C) != 0)
+      if (rx_err_p_w || tx_err_p_w || tmr_bad_p_w || wr_refused_r || face_refused_w) err_r <= 1'b1;
+      else if (wr_hit_r[0] && mbx_field_f(wr_data_r, MBX_IRQ_STATUS_ERR_LSB_C, MBX_IRQ_STATUS_ERR_WIDTH_C) != 0)
         err_r <= 1'b0;
-      if ((refused_w || tmr_bad_p_w || face_refused_w) && bus_err_r != 16'hFFFF) bus_err_r <= bus_err_r + 16'd1;
+      if ((wr_refused_r || tmr_bad_p_w || face_refused_w) && bus_err_r != 16'hFFFF) bus_err_r <= bus_err_r + 16'd1;
       for (int i = 0; i < int'(MBX_N_IF_C); i++) begin
         // taken the cycle the read multiplexer samples GM_LO, so the two halves are one identity
         if (rd_q_r && rd_off_w == AW2_C'(MBX_IF_BASE_C + i * MBX_IF_STRIDE_C + MBX_IF_REG_GM_LO_C)) begin
           gm_hi_snap_r[i]  <= evt_i[i].gm_id[63:32];
           domain_snap_r[i] <= evt_i[i].gptp_domain;
         end
-        if (wr_w && off_w == AW2_C'(MBX_IFF_BASE_C + i * MBX_IFF_STRIDE_C + MBX_IFF_REG_OWN_MAC_LO_C))
-          own_mac_lo_r[i] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_OWN_MAC_LO_MAC_LSB_C, MBX_OWN_MAC_LO_MAC_WIDTH_C)));
-        if (wr_w && off_w == AW2_C'(MBX_IFF_BASE_C + i * MBX_IFF_STRIDE_C + MBX_IFF_REG_OWN_MAC_HI_C))
-          own_mac_hi_r[i] <= 16'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_OWN_MAC_HI_MAC_LSB_C, MBX_OWN_MAC_HI_MAC_WIDTH_C)));
+        if (wr_hit_r[22 + i]) own_mac_lo_r[i] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_OWN_MAC_LO_MAC_LSB_C, MBX_OWN_MAC_LO_MAC_WIDTH_C)));
+        if (wr_hit_r[23 + i]) own_mac_hi_r[i] <= 16'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_OWN_MAC_HI_MAC_LSB_C, MBX_OWN_MAC_HI_MAC_WIDTH_C)));
       end
     end
   end : host_write
@@ -907,27 +965,27 @@ module KL_mbx
           pub_binding_r[i][k] <= '0;
         end
       end
-    end else if (wr_w && pub_at_w) begin
-      if (!pub_src_w && !pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_REG_DA_GATE_C))
-        pub_da_gate_r[pub_if_w] <= 16'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_DA_GATE_OPEN_LSB_C, MBX_DA_GATE_OPEN_WIDTH_C)));
-      if (!pub_src_w && !pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_REG_LICENCE_C))
-        pub_licence_r[pub_if_w] <= 16'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_LICENCE_ACTIVE_LSB_C, MBX_LICENCE_ACTIVE_WIDTH_C)));
-      if (!pub_src_w && !pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_REG_IDLE_SLOPE_C))
-        pub_idle_slope_r[pub_if_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_IDLE_SLOPE_BPS_LSB_C, MBX_IDLE_SLOPE_BPS_WIDTH_C)));
-      if (!pub_src_w && !pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_REG_SR_DOMAIN_C))
-        pub_sr_domain_r[pub_if_w] <= 25'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_SR_DOMAIN_VID_LSB_C, MBX_SR_DOMAIN_VID_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_SR_DOMAIN_PRIORITY_LSB_C, MBX_SR_DOMAIN_PRIORITY_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_SR_DOMAIN_ADOPTED_LSB_C, MBX_SR_DOMAIN_ADOPTED_WIDTH_C)));
-      if (!pub_src_w && !pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_REG_TALKER_DECL_C))
-        pub_talker_decl_r[pub_if_w] <= 16'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_TALKER_DECL_DECLARED_LSB_C, MBX_TALKER_DECL_DECLARED_WIDTH_C)));
-      if (pub_src_w && pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_LO_C))
-        pub_src_sid_lo_r[pub_if_w][pub_s_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_SRC_SID_LO_SID_LSB_C, MBX_SRC_SID_LO_SID_WIDTH_C)));
-      if (pub_src_w && pub_reg_w == AW2_C'(MBX_PUB_SRC_REG_SRC_SID_HI_C))
-        pub_src_sid_hi_r[pub_if_w][pub_s_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_SRC_SID_HI_SID_LSB_C, MBX_SRC_SID_HI_SID_WIDTH_C)));
-      if (pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_LO_C))
-        pub_sid_lo_r[pub_if_w][pub_k_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_SID_LO_SID_LSB_C, MBX_SID_LO_SID_WIDTH_C)));
-      if (pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_SID_HI_C))
-        pub_sid_hi_r[pub_if_w][pub_k_w] <= 32'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_SID_HI_SID_LSB_C, MBX_SID_HI_SID_WIDTH_C)));
-      if (pub_sink_w && pub_reg_w == AW2_C'(MBX_PUB_SINK_REG_BINDING_C))
-        pub_binding_r[pub_if_w][pub_k_w] <= 3'(host_wdata_i & (mbx_place_f(32'hFFFF_FFFF, MBX_BINDING_BOUND_LSB_C, MBX_BINDING_BOUND_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_BINDING_SID_VALID_LSB_C, MBX_BINDING_SID_VALID_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_BINDING_STARTED_LSB_C, MBX_BINDING_STARTED_WIDTH_C)));
+    end else begin
+      if (wr_hit_r[24])
+        pub_da_gate_r[wr_pub_if_r] <= 16'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_DA_GATE_OPEN_LSB_C, MBX_DA_GATE_OPEN_WIDTH_C)));
+      if (wr_hit_r[25])
+        pub_licence_r[wr_pub_if_r] <= 16'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_LICENCE_ACTIVE_LSB_C, MBX_LICENCE_ACTIVE_WIDTH_C)));
+      if (wr_hit_r[26])
+        pub_idle_slope_r[wr_pub_if_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_IDLE_SLOPE_BPS_LSB_C, MBX_IDLE_SLOPE_BPS_WIDTH_C)));
+      if (wr_hit_r[27])
+        pub_sr_domain_r[wr_pub_if_r] <= 25'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_SR_DOMAIN_VID_LSB_C, MBX_SR_DOMAIN_VID_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_SR_DOMAIN_PRIORITY_LSB_C, MBX_SR_DOMAIN_PRIORITY_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_SR_DOMAIN_ADOPTED_LSB_C, MBX_SR_DOMAIN_ADOPTED_WIDTH_C)));
+      if (wr_hit_r[28])
+        pub_talker_decl_r[wr_pub_if_r] <= 16'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_TALKER_DECL_DECLARED_LSB_C, MBX_TALKER_DECL_DECLARED_WIDTH_C)));
+      if (wr_hit_r[29])
+        pub_src_sid_lo_r[wr_pub_if_r][wr_pub_s_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_SRC_SID_LO_SID_LSB_C, MBX_SRC_SID_LO_SID_WIDTH_C)));
+      if (wr_hit_r[30])
+        pub_src_sid_hi_r[wr_pub_if_r][wr_pub_s_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_SRC_SID_HI_SID_LSB_C, MBX_SRC_SID_HI_SID_WIDTH_C)));
+      if (wr_hit_r[31])
+        pub_sid_lo_r[wr_pub_if_r][wr_pub_k_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_SID_LO_SID_LSB_C, MBX_SID_LO_SID_WIDTH_C)));
+      if (wr_hit_r[32])
+        pub_sid_hi_r[wr_pub_if_r][wr_pub_k_r] <= 32'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_SID_HI_SID_LSB_C, MBX_SID_HI_SID_WIDTH_C)));
+      if (wr_hit_r[33])
+        pub_binding_r[wr_pub_if_r][wr_pub_k_r] <= 3'(wr_data_r & (mbx_place_f(32'hFFFF_FFFF, MBX_BINDING_BOUND_LSB_C, MBX_BINDING_BOUND_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_BINDING_SID_VALID_LSB_C, MBX_BINDING_SID_VALID_WIDTH_C) | mbx_place_f(32'hFFFF_FFFF, MBX_BINDING_STARTED_LSB_C, MBX_BINDING_STARTED_WIDTH_C)));
     end
   end : pub_write
 
@@ -1520,9 +1578,9 @@ module KL_mbx
     .now_ms_i          (now_ms_r),
     .tick_en_i         (tick_ctl_r[MBX_TICK_CTL_EN_LSB_C]),
     .tmr_cmd_p_i       (tmr_cmd_p_w),
-    .tmr_slot_i        (8'(mbx_field_f(host_wdata_i, MBX_TMR_CMD_SLOT_LSB_C, MBX_TMR_CMD_SLOT_WIDTH_C))),
-    .tmr_tag_i         (16'(mbx_field_f(host_wdata_i, MBX_TMR_CMD_TAG_LSB_C, MBX_TMR_CMD_TAG_WIDTH_C))),
-    .tmr_op_i          (2'(mbx_field_f(host_wdata_i, MBX_TMR_CMD_OP_LSB_C, MBX_TMR_CMD_OP_WIDTH_C))),
+    .tmr_slot_i        (8'(mbx_field_f(wr_data_r, MBX_TMR_CMD_SLOT_LSB_C, MBX_TMR_CMD_SLOT_WIDTH_C))),
+    .tmr_tag_i         (16'(mbx_field_f(wr_data_r, MBX_TMR_CMD_TAG_LSB_C, MBX_TMR_CMD_TAG_WIDTH_C))),
+    .tmr_op_i          (2'(mbx_field_f(wr_data_r, MBX_TMR_CMD_OP_LSB_C, MBX_TMR_CMD_OP_WIDTH_C))),
     .tmr_deadline_ms_i (tmr_deadline_r),
     .tmr_bad_p_o       (tmr_bad_p_w),
     .ctr_chg_p_i       (ctr_chg_p_w),

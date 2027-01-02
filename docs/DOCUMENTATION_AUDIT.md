@@ -27,18 +27,18 @@ Findings cite source lines at dev `1f29f189` and its submodule pins.
 
 | Status | Pages |
 |---|---:|
-| current | 245 |
+| current | 246 |
 | stale | 15 |
 | superseded | 0 |
 | obsolete | 21 |
-| **total** | **281** |
+| **total** | **282** |
 
 | Lane | Pages | Current | Stale | Superseded | Obsolete | Verified by D0 |
 |---|---:|---:|---:|---:|---:|---:|
 | archive | 22 | 1 | 0 | 0 | 21 | 0 |
 | design | 37 | 36 | 1 | 0 | 0 | 0 |
 | findings | 23 | 23 | 0 | 0 | 0 | 0 |
-| module READMEs | 130 | 130 | 0 | 0 | 0 | 0 |
+| module READMEs | 131 | 131 | 0 | 0 | 0 | 0 |
 | overview and guides | 23 | 21 | 2 | 0 | 0 | 12 |
 | reference | 25 | 14 | 11 | 0 | 0 | 18 |
 | repository contract | 4 | 4 | 0 | 0 | 0 | 0 |
@@ -73,13 +73,13 @@ The README count includes subdirectories.
 | `sw/litex/` | no | 1 |
 | `sw/mailbox/` | no | 0 |
 | `sw/trace/` | yes | 1 |
-| `tb/` | no | 50 |
+| `tb/` | no | 51 |
 | `tb/avtp_packet_gen_sv/` | yes | 1 |
 | `tb/common/` | no | 0 |
 | `tb/itests/` | yes | 1 |
 | `tb/tools/` | no | 0 |
 | `tb/utests/` | no | 1 |
-| `tb/verilator/` | yes | 47 |
+| `tb/verilator/` | yes | 48 |
 | `syn/` | no | 2 |
 | `syn/ooc/` | no | 0 |
 | `syn/resmap/` | no | 0 |
@@ -118,7 +118,7 @@ Areas follow the directory tree.
 - [scripts](#scripts) (3)
 - [sw](#sw) (14)
 - [syn](#syn) (2)
-- [tb](#tb) (50)
+- [tb](#tb) (51)
 - [tests](#tests) (1)
 
 ### root
@@ -520,6 +520,7 @@ Areas follow the directory tree.
 | [tb/verilator/reboot_ctrl/README.md](../tb/verilator/reboot_ctrl/README.md) | verification | reboot_ctrl -- the end-station reset on an AECP REBOOT | `tb/verilator/reboot_ctrl`, `hdl/milan`, `tb/verilator/pp_shadow` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/stream_query/README.md](../tb/verilator/stream_query/README.md) | verification | stream_query -- the GET_STREAM_INFO, GET_AVB_INFO and GET_AS_PATH answer face | `tb/verilator/stream_query`, `sw/mailbox`, `hdl/milan/query` | current | no recorded contradiction | area lane | module READMEs |
 | [tb/verilator/tsn_fuzz/README.md](../tb/verilator/tsn_fuzz/README.md) | verification | `tsn_fuzz` - IEEE 1722 field-validation campaign | `tb/verilator/tsn_fuzz`, `scripts`, `hdl/ieee1722/avtp`, Milan v1.2, 1722.1-2021, 1722-2016, 802.1AS | current | no recorded contradiction | area lane | module READMEs |
+| [tb/verilator/zynq_image_rx/README.md](../tb/verilator/zynq_image_rx/README.md) | verification | What the Zynq-7020 image receives without the receive filter | `tb/verilator/zynq_image_rx`, `sw/litex`, `hdl/ieee8021as/gptp_plane` | current | no recorded contradiction | area lane | module READMEs |
 
 ### tests
 

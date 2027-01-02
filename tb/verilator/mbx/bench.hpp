@@ -479,6 +479,8 @@ class Bench {
     Vtb_mbx_top* dut() const { return dut_; }
     bool irq() const { return dut_->irq_o != 0; }
     std::uint64_t cycles() const { return cycles_; }
+    //! The clock in which the last byte of the last frame was taken.
+    std::uint64_t last_frame_end() const { return last_end_cycle_; }
     std::uint64_t reads() const { return reads_; }
     std::uint64_t writes() const { return writes_; }
 

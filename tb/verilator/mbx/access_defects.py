@@ -14,6 +14,9 @@ from __future__ import annotations
 #: defects are planted for AXI4-Lite only.
 _BEHIND = ("  logic [1:0] behind_r;\n"
            "  always_ff @(posedge clk_i) behind_r <= {behind_r[0], host_ack_o};\n")
+#: The same two clocks, one later: where a register write asked for in them is done.
+_DONE_BEHIND = _BEHIND + ("  logic [1:0] done_behind_r;\n"
+                          "  always_ff @(posedge clk_i) done_behind_r <= behind_r;\n")
 
 ROWS = (
     ("axil-write-behind-a-write-lost", "KL_mbx.sv",
@@ -24,11 +27,11 @@ ROWS = (
      "  logic face_refused_w;   //! a write that would move a held value, refused and counted\n"
      "  always_comb begin : face_refusal\n"
      "    face_refused_w = 1'b0;\n"
-     "    if (wr_w && fw_busy_r[face_if_w]",
-     _BEHIND + "  logic face_refused_w;   //! a write that would move a held value, refused and counted\n"
+     "    if (fw_busy_r[wr_face_if_r]",
+     _DONE_BEHIND + "  logic face_refused_w;   //! a write that would move a held value, refused and counted\n"
      "  always_comb begin : face_refusal\n"
      "    face_refused_w = 1'b0;\n"
-     "    if (wr_w && !(|behind_r) && fw_busy_r[face_if_w]",
+     "    if (!(|done_behind_r) && fw_busy_r[wr_face_if_r]",
      1, "Y3 a commit right behind a commit is refused"),
     ("axil-reset-keeps-a-whole-write", "KL_mbx_axil.sv",
      "      aw_full_r <= 1'b0;\n      aw_addr_r <= '0;\n"
@@ -54,6 +57,10 @@ ROWS = (
      "                  | ({32{rd_hit_w[112]}} & 32'(mbx_place_f(32'(rate_drop_w[16*4 +: 16])",
      0, "N0 RATE_DROP of channel 4"),
     ("top-link-reads-down", "KL_mbx.sv", "32'(link_up_w)", "32'('0)", 0, "E3 LINK reads the level of every interface"),
+    # an error in the clock of its clear is lost
+    ("top-err-clear-wins-over-an-error", "KL_mbx.sv",
+     "      else if (wr_hit_r[0] && mbx_field_f(", "      if (wr_hit_r[0] && mbx_field_f(", 0,
+     "Y5 ERR set in the clock of its clear or later stays, and set before it is cleared"),
     # the answer register stays as it was at a hole of the publication block
     ("top-pub-hole-keeps-the-answer-before", "KL_mbx.sv", "      if (rd_q_r) rd_group_r <= rd_group_w;",
      "      if (rd_q_r && (|rd_hit_w || rd_off_w < AW2_C'(MBX_PUB_BASE_C)\n"

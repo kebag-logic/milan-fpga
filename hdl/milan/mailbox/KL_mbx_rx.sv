@@ -358,24 +358,24 @@ module KL_mbx_rx
     end
   end : classify
 
-  // ---- the free space of the channel's ring ----
-  // It counts from the write head, so a held record is never overwritten. A tail past the head is an error of the core
-  // and leaves no space.
+  // ---- the room in the channel's ring, one cycle ahead (#1424) ----
+  // It counts from the write head, so a held record is never overwritten. KL_mbx_rx.md lists what may change it.
   logic [15:0] ring_words_w;
-  logic [15:0] stored_words_w;  //! words stored and not yet read, the held record included
-  logic [15:0] unread_words_w;  //! words committed and not yet read
-  logic [15:0] free_words_w;
-  logic [9:0]  max_words_w;
   logic [15:0] tail_w;
-  always_comb begin : space
-    ring_words_w   = 16'(MBX_CH_RX_WORDS_TBL_C[channel_r]);
-    tail_w         = rx_tail_words_i[16*channel_r +: 16];
-    stored_words_w = write_head_r[channel_r] - tail_w;
-    unread_words_w = head_r[channel_r] - tail_w;
-    free_words_w   = (stored_words_w > ring_words_w || unread_words_w > ring_words_w)
-                     ? 16'd0 : ring_words_w - stored_words_w;
-    max_words_w    = 10'((MBX_CH_MAX_FRAME_BYTES_TBL_C[channel_r] + 3) / 4);
-  end : space
+  logic [15:0] unread_words_w;   //! words committed and not yet read
+  logic [15:0] frame_room_r;     //! free words behind the two of the header. More than the ring has: none
+  logic        tail_in_range_r;  //! the tail is not past the head
+  logic        room_known_r;     //! both are those of the frame's channel
+  logic [9:0]  max_words_w;
+  assign ring_words_w   = 16'(MBX_CH_RX_WORDS_TBL_C[channel_r]);
+  assign tail_w         = rx_tail_words_i[16*channel_r +: 16];
+  assign unread_words_w = head_r[channel_r] - tail_w;
+  assign max_words_w    = 10'((MBX_CH_MAX_FRAME_BYTES_TBL_C[channel_r] + 3) / 4);
+  always_ff @(posedge clk_i) begin : room
+    frame_room_r    <= (ring_words_w - 16'd2) + tail_w - write_head_r[channel_r];
+    tail_in_range_r <= unread_words_w <= ring_words_w;
+    room_known_r    <= rst_n && channel_decided_r;
+  end : room
 
   // ---- the range tests, one cycle ahead (#1316) ----
   // The arithmetic takes only the term's own field, so it need not wait for the channel. The field is complete one cycle
@@ -415,13 +415,13 @@ module KL_mbx_rx
     end
   end : verdict
 
-  // ---- from the queue to the ring, one word a cycle, once the channel is known ----
-  // Two words stay free in front of the frame, for the header.
+  // ---- from the queue to the ring, one word a cycle, once the channel's room is known ----
   logic        drain_w;
   logic        drain_fits_w;
   logic [15:0] drain_slot_w;
-  assign drain_w      = channel_decided_r && (q_cnt_r != 3'd0) && (st_r == RECV_S || st_r == FIN_S);
-  assign drain_fits_w = (32'(q_word_idx_r[q_rd_r]) + 32'd2 < 32'(free_words_w))
+  assign drain_w      = room_known_r && (q_cnt_r != 3'd0) && (st_r == RECV_S || st_r == FIN_S);
+  assign drain_fits_w = tail_in_range_r && (frame_room_r <= ring_words_w - 16'd2)
+                        && (16'(q_word_idx_r[q_rd_r]) < frame_room_r)
                         && (10'(q_word_idx_r[q_rd_r]) < max_words_w);
   assign drain_slot_w = write_head_r[channel_r] + 16'd2 + 16'(q_word_idx_r[q_rd_r]);
 

@@ -3,16 +3,20 @@
 """What every image for the Zynq-7020 test board has in its fabric: one RGMII port and the datapath in its split shape.
 
 The images differ in who reads and writes the registers: a host on the JTAG
-cable (milan_jtag_image.py) or the ARM (milan_arm_image.py).
+cable (milan_jtag_image.py) or the ARM (milan_arm_image.py). Each has a
+standard and a test form (milan_zynq_config.py).
 """
 
 from typing import Any
+
+from migen import ClockSignal
 
 from litex.soc.interconnect import axi
 
 from clock_constraints import (add_held_word_constraints, add_rgmii_constraints, add_servo_reset_constraints,
                                add_timing_check)
 from milan_soc import _CRG, _MAC_DATA_WIDTH, MilanMAC, MilanNIC, add_iob_pack_check
+from milan_zynq_config import dropped_corrections, image_kind, image_options
 from platforms.zynq7020_test_board import RX_TAP, Platform
 
 SYS_HZ = 100e6
@@ -48,8 +52,21 @@ def add_implementation_checks(platform: Platform, port: int) -> None:
     add_timing_check(platform, port)
 
 
-def add_datapath(host: Any, platform: Platform, registers: axi.AXILiteInterface, entity_dir: str) -> None:
-    """Add the datapath, as `host.milan`, its register bus on `registers`, which is in `sys`."""
+def say_image_kind(platform: Platform, entity_dir: str, test_image: bool) -> None:
+    """Say which image this is, here and in Vivado's log."""
+    print(image_kind(test_image))
+    print(dropped_corrections(entity_dir))
+    platform.toolchain.pre_synthesis_commands.append(f'puts "{image_kind(test_image)}"')
+
+
+def add_datapath(host: Any, platform: Platform, registers: axi.AXILiteInterface, entity_dir: str,
+                 test_image: bool) -> None:
+    """Add the datapath, as `host.milan`, its register bus on `registers`, which is in `sys`.
+
+    Its streams, audio and blocks are the configuration's. The board has no audio pin, so the audio inputs are 0.
+    """
+    options = image_options(entity_dir, test_image)
+    say_image_kind(platform, entity_dir, test_image)
     crg = host.crg
     servo = dict(i_i_ps_clk=crg.audio_ps_clk, o_o_mmcm_drp_addr=crg.audio_drp_addr,
                  o_o_mmcm_drp_en=crg.audio_drp_en, o_o_mmcm_drp_we=crg.audio_drp_we,
@@ -57,6 +74,8 @@ def add_datapath(host: Any, platform: Platform, registers: axi.AXILiteInterface,
                  i_i_mmcm_drp_rdy=crg.audio_drp_rdy, o_o_mmcm_rst=crg.audio_mmcm_rst,
                  i_i_mmcm_locked=crg.audio_mmcm_locked, o_o_mmcm_ps_en=crg.audio_ps_en,
                  o_o_mmcm_ps_incdec=crg.audio_ps_incdec, i_i_mmcm_ps_done=crg.audio_ps_done)
-    host.milan = MilanNIC(platform, registers, board_ports={**host.mac.dp_ports, **servo}, milan_cd="milan",
+    tdm = dict(i_clk_tdm_i=ClockSignal("audio")) if options["audio_if_slots"] else {}
+    host.milan = MilanNIC(platform, registers, board_ports={**host.mac.dp_ports, **servo, **tdm},
+                          milan_cd="milan",
                           desc_base=UNUSED_MEMORY_BASE, resp_base=UNUSED_MEMORY_BASE, milan_clk_hz=int(MILAN_HZ),
-                          gptp_plane=True, entity_gen_dir=entity_dir, ctrl_split=True)
+                          entity_gen_dir=entity_dir, ctrl_split=True, **options)

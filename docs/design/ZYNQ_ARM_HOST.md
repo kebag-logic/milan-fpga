@@ -9,6 +9,12 @@ The image is built and simulated. It has not run on a board yet.
 Each point has one value and its source, or the test that settles it.
 UG585 is the Zynq-7000 Technical Reference Manual, v1.11.
 
+## Contents
+
+- **[The fixed points](#the-fixed-points)** -- Each decided point with its value and its source.
+- **[What the image carries](#what-the-image-carries)** -- The standard image, the test image, and why they differ.
+- **[The rule and its tests](#the-rule-and-its-tests)** -- The bounded wait, and the simulation that checks it.
+
 ## The fixed points
 
 | Point | Value | Source |
@@ -25,6 +31,19 @@ UG585 is the Zynq-7000 Technical Reference Manual, v1.11.
 | Access and load | Load first, then read: before a whole load has ended, with the level shifters on in both directions, the PLL locked and the port's reset released, one read hangs the ARM's bus and the debugger. No new load while the system runs. Before one, every program leaves the window, open accesses end and the interrupt is masked. After it the host attaches afresh. | UG585 2.4, 26.4.1 |
 | Datapath reset | `RST_EPOCH` at `0x720` counts the datapath's reset releases, modulo 256, within one image. A reset of the port leaves it alone. The host attaches again when it changes and after every load, even if the value repeats. | [`milan_csr.sv`](../../hdl/common/csr/milan_csr.sv) |
 | Cable state | The PHY starter polls link, speed and duplex and publishes them; no software does. Speed and duplex cross into the datapath's clock as one word. That status feeds `MAC_STATUS` and the datapath's link input. The mailbox's link level follows the link that the datapath uses. | [`milan_ksz9031_starter.py`](../../sw/litex/milan_ksz9031_starter.py), [`held_word_crossing.py`](../../sw/litex/held_word_crossing.py); when the link falls: [the board's page](../integration/BOARD_ZYNQ7020.md) |
+
+## What the image carries
+
+The datapath has the streams, the audio channels and the blocks of the end-station configuration.
+The image itself decides three things:
+
+| Part | Standard image | Test image (`--test-image`) | Why |
+|---|---|---|---|
+| Latency taps, datapath probes, loopback lane | no | yes | They only measure. No function of a release reads them. |
+| Receive filter by address | no | no | Its boot value passes every frame and nobody writes an entry. [`zynq_image_rx`](../../tb/verilator/zynq_image_rx/README.md) shows that the same frames arrive without it. |
+| gPTP latency corrections | none | none | The configuration's values are measured on another board's PHY. This board is not calibrated. |
+
+[The board's page](../integration/BOARD_ZYNQ7020.md#7-standard-image-and-test-image) has the whole list and tells how to see which image runs.
 
 ## The rule and its tests
 

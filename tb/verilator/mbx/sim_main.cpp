@@ -65,6 +65,11 @@ int main(int argc, char** argv) {
     if (check.checks() > event_before) {
         std::printf("[CASE] EventTiming\n");
     }
+    const auto room_before = check.checks();
+    suite.run_room_timing();
+    if (check.checks() > room_before) {
+        std::printf("[CASE] RoomTiming\n");
+    }
     const auto face_before = check.checks();
     suite.run_face_timing();
     if (check.checks() > face_before) {

@@ -43,6 +43,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[2] / "scripts")]
 import access_defects  # noqa: E402
 import choice_defects  # noqa: E402
+import room_defects  # noqa: E402
 import mutant_stage  # noqa: E402
 RTL = HERE.parents[2] / "hdl" / "milan" / "mailbox"
 GEN = HERE.parents[2] / "sw" / "mailbox" / "gen_mailbox.py"
@@ -88,8 +89,8 @@ ARMS = (
         "MBX_TEST_EQ_ZERO_C:       if (zero_so_far_r[j])",
         0, "F2 a DISCOVER truncated"),
     Arm("rx-writes-past-free-space", "KL_mbx_rx.sv",
-        "+ 32'd2 < 32'(free_words_w))",
-        "+ 32'd2 < 32'(free_words_w) + 32'd64)",
+        "(16'(q_word_idx_r[q_rd_r]) < frame_room_r)",
+        "(16'(q_word_idx_r[q_rd_r]) < frame_room_r + 16'd64)",
         0, "D0 every unread record survives"),
     Arm("rx-bucket-never-drains", "KL_mbx_rx.sv",
         "      if ((commit_w && channel_r == MBX_CH_W_C'(c)) || commit_held_w[c]) tokens = tokens - 9'd1;\n",
@@ -194,8 +195,7 @@ ARMS = (
         "w3_w = 32'(gptp_domain_i[8*src_if_r +: 8]) << MBX_EV_GM_W3_DOMAIN_LSB_C;", "w3_w = '0;", 0,
         "E1 GM DOMAIN"),
     Arm("top-irq-enable-unmasked", "KL_mbx.sv",
-        "if (wr_w && off_w == AW2_C'(MBX_REG_IRQ_ENABLE_C)) irq_enable_r <= host_wdata_i & (",
-        "if (wr_w && off_w == AW2_C'(MBX_REG_IRQ_ENABLE_C)) irq_enable_r <= host_wdata_i | (", 0,
+        "irq_enable_r <= wr_data_r & (", "irq_enable_r <= wr_data_r | (", 0,
         "R1 IRQ_ENABLE keeps RX[7:0], EVT and ERR only"),
     Arm("rx-closed-channel-stores", "KL_mbx_rx.sv",
         "to_open_channel_r   <= tuple_hit_w && open_i[tuple_channel_w];",
@@ -208,9 +208,7 @@ ARMS = (
         0, "C3 every MSRP and MVRP PDU reaches the SRP ring"),
     # The three host-counter guards (R496-1 F4).
     Arm("rx-tail-unguarded", "KL_mbx_rx.sv",
-        "free_words_w   = (stored_words_w > ring_words_w || unread_words_w > ring_words_w)\n"
-        "                     ? 16'd0 : ring_words_w - stored_words_w;",
-        "free_words_w   = ring_words_w - stored_words_w;",
+        "tail_in_range_r && (frame_room_r <= ring_words_w - 16'd2)\n                        && ", "",
         0, "H0 an RX_TAIL ahead of RX_HEAD stores nothing"),
     Arm("tx-head-unguarded", "KL_mbx_tx.sv", "&& behind_r <= ring_words_w - 16'(MBX_TX_HDR_WORDS_C) && ",
         "&& ", 0, "H1 a TX_HEAD more than the ring ahead of TX_TAIL is refused"),
@@ -592,11 +590,11 @@ ARMS += (
            "MBX_BINDING_SID_VALID_LSB_C,",
            "P3 and BOUND alone is on its output"),
     # each register keeps its own fields, at its own sink
-    *_both("top-pub-domain-unmasked", "KL_mbx.sv", "pub_sr_domain_r[pub_if_w] <= 25'(host_wdata_i & (",
-           "pub_sr_domain_r[pub_if_w] <= 25'(host_wdata_i | 32'd0 & (",
+    *_both("top-pub-domain-unmasked", "KL_mbx.sv", "pub_sr_domain_r[wr_pub_if_r] <= 25'(wr_data_r & (",
+           "pub_sr_domain_r[wr_pub_if_r] <= 25'(wr_data_r | 32'd0 & (",
            "P1 DA_GATE keeps OPEN, LICENCE ACTIVE"),
-    *_both("top-pub-sink-index-dropped", "KL_mbx.sv", "pub_binding_r[pub_if_w][pub_k_w] <= 3'(",
-           "pub_binding_r[pub_if_w][0] <= 3'(",
+    *_both("top-pub-sink-index-dropped", "KL_mbx.sv", "pub_binding_r[wr_pub_if_r][wr_pub_k_r] <= 3'(",
+           "pub_binding_r[wr_pub_if_r][0] <= 3'(",
            "P1 each interface's registers and each sink's entry read back what was written"),
     # nothing outside the registers takes a write: a hole aliasing a
     # register, and (two interfaces) an index past the build aliasing one
@@ -615,8 +613,8 @@ ARMS += (
     # the read side's decode (#870) with the same check left out: a read aliases an interface the build has
     *_both("top-pub-read-interface-unchecked", "KL_mbx.sv", *_absent_interface("pub"),
            "P4 every hole of every interface block, and every word of an interface the build does not have", 2),
-    *_both("top-pub-partial-strobe-accepted", "KL_mbx.sv", "end else if (wr_w && pub_at_w) begin",
-           "end else if (host_req_i && host_we_i && pub_at_w) begin",
+    *_both("top-pub-partial-strobe-accepted", "KL_mbx.sv", "(rst_n && wr_w) ? wr_hit_w : '0;",
+           "(rst_n && (wr_w || (host_req_i && host_we_i && pub_at_w))) ? wr_hit_w : '0;",
            "P4 a write with a partial strobe leaves the register and the output"),
     # a reset clears the whole block
     *_both("top-pub-licence-kept-through-reset", "KL_mbx.sv", "        pub_licence_r[i] <= '0;\n", "",
@@ -640,8 +638,8 @@ ARMS += (
            "P5 a reset clears every publication register and every output"),
     # #799 (contract 2.4): each source's current stream_id, stored at its own
     # entry, decoded only inside the source entries, on its own output, reset
-    *_both("top-pub-src-index-dropped", "KL_mbx.sv", "pub_src_sid_lo_r[pub_if_w][pub_s_w] <= 32'(",
-           "pub_src_sid_lo_r[pub_if_w][0] <= 32'(",
+    *_both("top-pub-src-index-dropped", "KL_mbx.sv", "pub_src_sid_lo_r[wr_pub_if_r][wr_pub_s_r] <= 32'(",
+           "pub_src_sid_lo_r[wr_pub_if_r][0] <= 32'(",
            "P1 each source's entry reads back the stream_id written to it"),
     *_both("top-pub-src-base-ignored", "KL_mbx.sv",
            "pub_src_w  = !pub_sink_w && in_if >= AW2_C'(MBX_PUB_SRC_BASE_C);", "pub_src_w  = !pub_sink_w;",
@@ -678,7 +676,7 @@ ARMS += (
            "+ 32'd1 >= MBX_WIN_AMAP_WAIT_CYCLES_C + 32'd1) begin",
            "T0 AMAP an unanswered request holds for exactly its wait bound"),
     # a held value moved: a setting written while the commit waits
-    *_both("top-face-commit-not-held", "KL_mbx.sv", "if (wr_w && fw_busy_r[face_if_w] && (", "if (wr_w && 1'b0 && (",
+    *_both("top-face-commit-not-held", "KL_mbx.sv", "if (fw_busy_r[wr_face_if_r] && ", "if (1'b0 && ",
            "F3 every setting and entry write, and a second commit, is refused while BUSY"),
     # an index past the build aliasing an interface it has (two interfaces)
     *_both("top-face-interface-unchecked", "KL_mbx.sv",
@@ -825,14 +823,12 @@ ARMS += (
         0, "B1 the records are the first and the second, byte for byte, in order"),
     # the free space read from RX_HEAD only: a tail inside the held record frees space
     Arm("rx-tail-inside-the-held-record-frees-space", "KL_mbx_rx.sv",
-        "(stored_words_w > ring_words_w || unread_words_w > ring_words_w)",
-        "(stored_words_w > ring_words_w)",
+        "tail_in_range_r && (frame_room_r", "(frame_room_r",
         0, "B4 a tail ahead of RX_HEAD, inside the held record, leaves no free word"),
     # the free space from RX_HEAD, not the write head: the frame behind a held one fits
     # where the held record is and writes over the oldest unread record
     *_both("rx-space-from-the-committed-head", "KL_mbx_rx.sv",
-           "    stored_words_w = write_head_r[channel_r] - tail_w;",
-           "    stored_words_w = head_r[channel_r] - tail_w;",
+           "+ tail_w - write_head_r[channel_r];", "+ tail_w - head_r[channel_r];",
            "B7 with the ring holding room for one record, the held one takes it: the next frame counts in RX_DROP"),
     # a frame the filter refuses behind a held one counted as a rate drop
     Arm("rx-refused-behind-held-counted", "KL_mbx_rx.sv",
@@ -855,16 +851,19 @@ ARMS += (
 ARMS += tuple(Arm(*row) for row in access_defects.ROWS)
 #: The event's choice one cycle before its record, and the transmit occupancy one cycle before its check (#1417).
 ARMS += tuple(Arm(*row) for row in choice_defects.ROWS)
+#: The room in a receive ring one cycle before its words, and a register write one cycle after its request (#1424).
+ARMS += tuple(Arm(*row) for row in room_defects.ROWS)
 
 #: One defect per leaf and one in the skeleton, one in the filter's tuple, one
 #: in the publication block, one in the face block, one per timing cut (#870)
-#: the held record's (#917), the merge's MRP first (#1109), and the
-#: registered choice and occupancy (#1417): the arms the suite's default target runs.
+#: the held record's (#917), the merge's MRP first (#1109), the
+#: registered choice and occupancy (#1417), and the room's (#1424): the arms the suite's default target runs.
 QUICK = ("rx-lanes-big-endian", "tx-refusal-no-flush", "evt-tick-count-lost", "top-partial-strobe-accepted",
          "rx-dst-ignored", "top-pub-sid-valid-held-high", "top-face-identify-from-cur-config",
          "top-read-mux-on-the-bus", "rx-head-published-one-cycle-early", "rx-ring-port-zeroed-by-the-decision",
          "rx-verdict-acts-unregistered", "top-read-select-overlaps-another", "rx-drop-instead-of-hold",
-         "tx-commit-order-only", "evt-count-lost-in-the-choice", "tx-occupancy-of-another-channel")
+         "tx-commit-order-only", "evt-count-lost-in-the-choice", "tx-occupancy-of-another-channel",
+         "rx-drains-before-the-room-is-known")
 
 
 def recipe() -> list[str]:

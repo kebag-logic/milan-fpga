@@ -12,6 +12,7 @@ This page shows how the module does it.
 ## Contents
 
 - **[How it works](#how-it-works)** -- One frame, from its first byte to the ring.
+- **[The room in the ring](#the-room-in-the-ring)** -- What may change it while a frame comes in.
 - **[The bound-talker tables](#the-bound-talker-tables)** -- Why an identity is stored twice.
 - **[How to modify](#how-to-modify)** -- A channel, a rule, a new kind of test.
 - **[Impact and check](#impact-and-check)** -- Who depends on the module, and the commands to run.
@@ -21,13 +22,13 @@ This page shows how the module does it.
 | Step | State | What happens |
 |---|---|---|
 | 1 | `RECV_S` | Bytes become words, and the words go into a queue of four. Each term that tests a field collects it as the bytes pass. |
-| 2 | `RECV_S` | Byte 15 decides the channel. It also fills the queue, so the next byte waits a cycle. A frame that ends with byte 14 is judged with message type 0; a shorter one has no channel and moves no counter. After the decision the queue empties: into the channel's ring, behind the write head, or to nowhere if there is no channel. |
+| 2 | `RECV_S` | Byte 15 decides the channel. It also fills the queue, so the next byte waits two cycles: one until the room in the channel's ring is known, and one until a word has left the queue. A frame that ends with byte 14 is judged with message type 0; a shorter one has no channel and moves no counter. After the decision the queue empties: into the channel's ring, behind the write head, or to nowhere if there is no channel. |
 | 3 | `FIN_S` | The last byte is in. The module takes the verdict when the queue is empty. It takes no byte of the next frame before this one is done. |
 | 4 | `VRD_S` | The verdict acts. The frame is dropped, with a count or without, or it goes on to its header. |
 | 5 | `HDR0_S`, `HDR1_S` | The two header words are written. The record is committed, or held until its channel has a token. |
 
 **Words are written before the verdict.** The module has no buffer for a whole frame, so the words go into the ring as they come.
-It writes only into space that the core has released. A frame that is dropped later leaves words in the ring, but the head does not move, so nobody reads them.
+It writes only into space that the core has released ([the room in the ring](#the-room-in-the-ring)). A frame that is dropped later leaves words in the ring, but the head does not move, so nobody reads them.
 If one word finds no space, the whole frame is dropped, also when the core frees space before the last byte. `RX_DROP` counts it only if the channel's rules accept it. A frame that they refuse moves no counter, also when it found no space.
 
 **Two heads.** The core sees `rx_head_words_o`. The module writes from `write_head_r`, which is ahead of it by the held record, if there is one.
@@ -43,6 +44,24 @@ RX_TAIL            rx_head_words_o    write_head_r       write_head_r + 2       
 The addresses grow to the right and wrap at the end of the ring.
 
 **The core never reads a part of a record.** The write port has a register, so the last header word is in the ring two cycles after `HDR1_S`. The head that the core sees goes through two registers as well.
+
+## The room in the ring
+
+A word is written if its number in the frame is below `frame_room_r`. That is the number of free words behind the write head, less the two of the header.
+The register is one cycle behind the heads and the tail, so that the subtraction and the decision for a word are not in one cycle. `room_known_r` holds the words back until the register has the room of the frame's own channel.
+
+| What changes | When | What the frame sees | Check |
+|---|---|---|---|
+| The channel, from one frame to the next | The byte that decides it | The first word waits for the room of the new channel, also when that byte is the last of the frame. | I2, I5 |
+| The write head, by the record before | The second header word, at least 15 bytes before the next decision | The room behind that record. | I2, B7 |
+| `RX_TAIL`, by the core | In any cycle | A word is judged by the last write asked for up to the later of two limits: two cycles before its own last byte, and one cycle before the byte that decides the channel, plus one cycle for each word in front of it. | I3, for the last word of a frame |
+| `RX_TAIL`, after a word found no room | Before the last byte | The frame stays dropped. | I1 |
+| `RX_TAIL` past the head: an error of the core | In any cycle | No room, from the same cycle on as any other tail. | H0, B4 |
+| `RX_HEAD`, by the commit of the held record | A refill, in any cycle | The same room: the write head was past that record already. Only an `RX_TAIL` inside the held record, an error of the core, leaves no room before the commit and room after it. | B4, B7, with the tail not past the head |
+| Another channel's tail or heads | In any cycle | Nothing. | I2 |
+| The reset | In any cycle | No frame, and every ring is empty. | I1, B3 |
+
+A later tail is never a danger. The core only releases words, so the room that the module sees is the true one or a smaller one.
 
 ## The bound-talker tables
 

@@ -41,8 +41,8 @@ VERDICTS = "verdicts.tsv"
 #: new simulation cannot join a leg unmeasured.
 SECONDS = {
     "test_cpu_memory_port_cdc": 72,
-    #: measured locally on two CPUs without a compiler cache (86 s, and 5 s for test_milan_arm_image) x the #998 factor
-    #: 1.41, stand-ins until their first hosted verdict rows
+    #: measured locally on two CPUs without a compiler cache (86 s) x the #998 factor 1.41, a stand-in until its
+    #: first hosted verdict row
     "test_ctrl_arm_window": 121,
     #: #1230: measured locally on two CPUs in the LiteX worker's environment (75, 73 and 22 s), the first two with
     #: their CPU netlist new and the generator compiled before (GENERATORS), x the #998 factor 1.41, stand-ins until
@@ -61,12 +61,13 @@ SECONDS = {
     "test_ctrl_memory": 284,
     "test_gmii_rx_capture": 0,
     "test_gptp_tx_timestamp": 477,
-    "test_milan_arm_image": 7,
+    #: #1421: measured locally on two CPUs (10 s) x the same factor, a stand-in until its first hosted verdict row
+    "test_milan_arm_image": 14,
     #: #1032: measured locally (4.3 s), a stand-in until its first hosted leg's verdict row
     "test_milan_gmii_mii": 5,
-    #: measured locally (15, 2, 20 and 13 s) x the #998 factor 1.41, stand-ins until their first hosted verdict rows
+    #: measured locally (15, 5.9, 20 and 13 s) x the #998 factor 1.41, stand-ins until their first hosted verdict rows
     "test_milan_jtag_bridge": 21,
-    "test_milan_jtag_image": 3,
+    "test_milan_jtag_image": 9,
     "test_milan_ksz9031_starter": 29,
     #: #1292: measured locally (11 s) x the same factor, a stand-in until its first hosted verdict row
     "test_milan_phy_port": 16,
@@ -75,6 +76,8 @@ SECONDS = {
     "test_pp_mem_bridge": 15,
     "test_retained_cdc_storage": 336,
     "test_soc_timing_cuts": 510,
+    #: #1421: measured locally on two CPUs (46 s) x the same factor, a stand-in until its first hosted verdict row
+    "test_zynq_image_rx": 65,
 }
 #: Each member's largest hosted seconds. Every bound and projection uses these;
 #: docs/testing/CI_WORKFLOWS.md states the rule a later hosted measurement

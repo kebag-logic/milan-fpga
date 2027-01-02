@@ -166,6 +166,19 @@ class Suite {
         ck_.dec("no bus access went unanswered in the event timing checks", b_.bus_timeouts, 0);
     }
 
+    //! The room that a frame finds in its receive ring, clock by clock (#1424, suite_room.hpp). sim_main runs it; the
+    //! model never does.
+    void run_room_timing() {
+        check_room_edges();
+        check_room_within_a_frame();
+        check_room_of_the_channel();
+        check_tail_range_of_the_channel();
+        check_tail_at_the_last_word();
+        check_frame_clocks();
+        check_room_decided_by_the_last_byte();
+        ck_.dec("no bus access went unanswered in the room checks", b_.bus_timeouts, 0);
+    }
+
     //! The face block's timing (contract 2.3): its wait bounds to the cycle and
     //! a commit held as long as its acknowledgement takes, which only a
     //! cycle-by-cycle bench shows. sim_main runs it after run(); the model,
@@ -213,6 +226,7 @@ class Suite {
         restart();
         check_register_runs();
         check_register_reset();
+        check_error_meets_its_clear();
         ck_.dec("U0 no receive ring word is written under the head the core sees", b_.writes_under_head, 0);
         ck_.that("U0 the checks wrote ring words and moved heads", b_.ring_writes > 0 && b_.heads_moved > 0);
         ck_.dec("S0 no register read of any check sets two selects of the read multiplexer", b_.reg_reads_multi, 0);
@@ -446,6 +460,19 @@ class Suite {
     auto avb_change_at(unsigned at, unsigned iface);
     auto tick_at(unsigned at);
     void restart_link_down();
+    void check_room_edges();
+    void check_room_within_a_frame();
+    void check_room_of_the_channel();
+    void check_tail_range_of_the_channel();
+    void check_tail_at_the_last_word();
+    void check_frame_clocks();
+    void check_room_decided_by_the_last_byte();
+    void leave_room(std::uint32_t ch, std::uint32_t room);
+    std::vector<std::uint32_t> unread_words(std::uint32_t ch, std::uint32_t count);
+    bool took(std::uint32_t ch, std::uint32_t passed, std::uint32_t dropped, std::uint32_t record);
+    std::vector<std::uint8_t> frame_of_channel(std::uint32_t ch);
+    //! Clocks from a write's request to the frame's last byte that the write must have been made in.
+    static constexpr int kAroundTheLastByte[] = {-2, -1, 0, 1, 2, 3, 4};
     void check_timers();
     void check_tick();
     void check_gm_snapshot();
@@ -455,6 +482,7 @@ class Suite {
     void check_read_mux_onehot();
     void check_register_runs();
     void check_register_reset();
+    void check_error_meets_its_clear();
     void check_tuple_controls();
     void check_tuple_rejections();
     void check_rejected(const std::string& what, const std::vector<std::uint8_t>& f, std::uint32_t counted);
@@ -2915,5 +2943,6 @@ void Suite<Bench, Check>::check_read_mux_onehot() {
 #include "suite_face.hpp"
 #include "suite_access.hpp"
 #include "suite_evt.hpp"
+#include "suite_room.hpp"
 
 #endif  // MBX_SUITE_HPP

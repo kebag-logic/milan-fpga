@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "sw/builder"))
 import endstation_builder as eb  # noqa: E402  pylint: disable=wrong-import-position
 
-#: Any configuration with one stream each way will do; it names another board, which these images do not read.
+#: The one configuration in configs/ that these images take. It names another board, whose pins, processor and memory
+#: they leave out (milan_zynq_config.py).
 CONFIG = ROOT / "configs/endstation_ax7101_1x1_tdm8.yaml"
 
 

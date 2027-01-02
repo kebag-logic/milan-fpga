@@ -72,6 +72,7 @@ RTL = ROOT / "hdl" / "milan" / "mailbox"
 sys.path.insert(0, str(ROOT / "sw" / "mailbox"))
 
 import mailbox_skeleton  # noqa: E402
+import mailbox_write  # noqa: E402
 from mailbox_emit import emit_sv_package  # noqa: E402
 from mailbox_model import FACE_COMMIT, FACE_STATUS, Contract, Register, load, with_interfaces  # noqa: E402
 from mailbox_types import side_types  # noqa: E402
@@ -82,7 +83,7 @@ CHECKS = ("W", "R", "S", "G", "L1", "L2", "L3", "L4", "L5", "L6", "L7", "P", "Z"
 BOUND_REGISTERS = {"BOUND_EID_LO": 0, "BOUND_EID_HI": 1, "BOUND_EN": 2}
 #: The names of the contracts, and how many defects are planted in all: a run with fewer is refused before it starts.
 CONTRACTS = ("tree", "two-interfaces", "eight-talkers", "moved-publication", "five-sinks")
-PLANTS = 60
+PLANTS = 70
 LEAVES = ("KL_mbx_ring.sv", "KL_mbx_rx.sv", "KL_mbx_tx.sv", "KL_mbx_evt.sv")
 
 
@@ -128,6 +129,18 @@ def clocks_not_compared(_wanted: dict[str, int]) -> list[str]:
     return ["L8: not every clock is compared"]
 
 
+#: The bit of wr_hit_r of each register that a write acts on, in the tree's contract.
+WRITTEN = mailbox_write.numbers(load())
+#: What lets a request set its bit of wr_hit_r: a write with every strobe.
+WRITE_GATE = r"\(rst_n && wr_w\) \? wr_hit_w : '0"
+
+
+def also_written(request: str, kind: str, name: str) -> str:
+    """The gate that lets such a request write this register too."""
+    return (f"(rst_n && wr_w) ? wr_hit_w : (rst_n && {request}) ? "
+            f"wr_hit_w & (WR_TERMS_C'(1) << {WRITTEN[kind, name]}) : '0")
+
+
 DEFECTS = (
     Defect("a table's unused entries answer", "eight-talkers",
            r"\n +&& entry < AW2_C'\(MBX_N_BOUND_C\)", "", 2, ("W", "R", "S", "L7")),
@@ -166,19 +179,19 @@ DEFECTS = (
     Defect("the word past a transmit ring lands in the ring's first word", "tree",
            r"(MBX_CH_ADP_TX_BASE_C \+ 4 \* MBX_CH_ADP_TX_WORDS_C)\)", r"\1 + 4)", 1, ("W",)),
     Defect("a word of a transmit ring also writes FILTER_EN", "tree",
-           r"wr_w && off_w == (AW2_C'\(MBX_REG_FILTER_EN_C\))", r"wr_w && (off_w & ~AW2_C'(32'h5000)) == \1", 1,
-           ("L7",)),
+           r"(wr_hit_w\[\d+\] = )off_w == (AW2_C'\(MBX_REG_FILTER_EN_C\))",
+           r"\1(off_w & ~AW2_C'(32'h5000)) == \2", 1, ("L7",)),
     Defect("a word of a transmit ring also clears FILTER_EN", "tree",
-           r"if \(wr_w && off_w == AW2_C'\(MBX_REG_FILTER_EN_C\)\)",
+           r"if \(wr_hit_r\[\d+\]\) filter_en_r <=",
            r"if (wr_w && off_w == AW2_C'(32'h5028)) filter_en_r <= '0; else \g<0>", 1, ("L7",)),
     Defect("the write decode of the global registers forgets the window's top bit", "tree",
-           r"wr_w && off_w == (AW2_C'\(MBX_REG_)", r"wr_w && {1'b0, off_w[AW2_C-2:0]} == \1", 11, ("L7",)),
+           r"(wr_hit_w\[\d+\] = )off_w == (AW2_C'\(MBX_REG_)", r"\1{1'b0, off_w[AW2_C-2:0]} == \2", 12, ("L7",)),
     Defect("a write to a register also writes one that stands behind it", "tree",
-           r"wr_w && off_w == (AW2_C'\(MBX_REG_OWN_EID_HI_C\))",
-           r"wr_w && (off_w == \1 || off_w == AW2_C'(MBX_REG_OWN_EID_LO_C))", 1, ("L2", "L7", "P")),
+           r"(wr_hit_w\[\d+\] = off_w == AW2_C'\(MBX_REG_OWN_EID_HI_C\))",
+           r"\1 || off_w == AW2_C'(MBX_REG_OWN_EID_LO_C)", 1, ("L2", "L7", "P")),
     Defect("a write to a register also writes one that stands before it", "tree",
-           r"wr_w && off_w == (AW2_C'\(MBX_REG_OWN_EID_LO_C\))",
-           r"wr_w && (off_w == \1 || off_w == AW2_C'(MBX_REG_OWN_EID_HI_C))", 1, ("L2", "L7", "P")),
+           r"(wr_hit_w\[\d+\] = off_w == AW2_C'\(MBX_REG_OWN_EID_LO_C\))",
+           r"\1 || off_w == AW2_C'(MBX_REG_OWN_EID_HI_C)", 1, ("L2", "L7", "P")),
     Defect("a select reads another register's offset", "tree",
            r"(rd_hit_w\[1\] = rd_off_w == AW2_C'\()MBX_REG_CAPS_C", r"\1MBX_REG_TMR_CMD_C", 1, ("S", "L7")),
     Defect("no read is taken", "tree",
@@ -204,7 +217,27 @@ DEFECTS = (
            "  always_ff @(posedge clk_i) begin wrote_r <= wr_w; wrote_off_r <= off_w; end\n"
            r"\1 && !(wrote_r && off_w < wrote_off_r);", 1, ("L2",)),
     Defect("a commit right behind another access is not refused", "two-interfaces",
-           r"if \(wr_w && fw_busy_r", "if (wr_w && !host_ack_o && fw_busy_r", 1, ("L3",)),
+           r"(  logic face_refused_w;.*\n.*\n.*\n    if \()(fw_busy_r)",
+           r"  logic behind_r;\n  always_ff @(posedge clk_i) behind_r <= host_ack_o;\n\1!behind_r && \2", 1, ("L3",)),
+    Defect("a register takes the word that is on the bus in the clock after the request", "tree",
+           r"own_eid_lo_r <= wr_data_r", "own_eid_lo_r <= host_wdata_i", 1, ("L1", "L2", "L4", "L7", "P", "Z")),
+    Defect("a publication register is written at the interface of the clock after the request", "two-interfaces",
+           r"(pub_idle_slope_r)\[wr_pub_if_r\]", r"\1[pub_if_w]", 1, ("L7", "P", "Z")),
+    Defect("a source's publication is written at the entry of the clock after the request", "tree",
+           r"(pub_src_sid_lo_r\[wr_pub_if_r\])\[wr_pub_s_r\]", r"\1[pub_s_w]", 1, ("L2", "L7", "P", "Z")),
+    Defect("a sink's publication is written at the entry of the clock after the request", "tree",
+           r"(pub_sid_lo_r\[wr_pub_if_r\])\[wr_pub_k_r\]", r"\1[pub_k_w]", 1, ("L2", "L7", "P", "Z")),
+    Defect("a face register is written at the interface of the clock after the request", "two-interfaces",
+           r"(face_f_clock_r)\[wr_face_if_r\]", r"\1[face_if_w]", 1, ("L7", "P", "Z")),
+    Defect("a source's setting is written at the entry of the clock after the request", "tree",
+           r"(face_f_pt_offset_r\[wr_face_if_r\])\[wr_face_s_r\]", r"\1[face_s_w]", 1, ("L2", "L7", "P", "Z")),
+    Defect("a sink's setting is written at the entry of the clock after the request", "tree",
+           r"(face_f_fmt_in_lo_r\[wr_face_if_r\])\[wr_face_k_r\]", r"\1[face_k_w]", 1, ("L7", "P", "Z")),
+    Defect("a partial strobe right behind a refused commit does not count", "tree",
+           r"if \(\(wr_refused_r ", "if ((refused_w ", 1, ("L3",)),
+    Defect("the held write outlives a reset", "tree",
+           r"\(rst_n && wr_w\) \? wr_hit_w", "wr_w ? wr_hit_w", 1, ("L4",)),
+    Defect("the held refusal outlives a reset", "tree", r"rst_n && refused_w;", "refused_w;", 1, ("L4",)),
     Defect("a write in a reset's last clock lands", "tree",
            r"own_eid_lo_r <= '0;", "own_eid_lo_r <= wr_w ? host_wdata_i : '0;", 1, ("L4",)),
     Defect("a refusal in a reset's last clock counts", "tree",
@@ -216,8 +249,8 @@ DEFECTS = (
            "  assign irq_o = irq_r && irq_late_r;", 1, ("L5",)),
     Defect("the MAAP range test takes a write past its register, a clock early", "tree",
            r"\.maap_count_i    \(maap_count_r\[15:0\]\)",
-           ".maap_count_i    (wr_w && off_w == AW2_C'(MBX_REG_MAAP_COUNT_C)"
-           " ? host_wdata_i[15:0] : maap_count_r[15:0])", 1, ("L6",)),
+           f".maap_count_i    (wr_hit_r[{WRITTEN['REG', 'MAAP_COUNT']}] ? wr_data_r[15:0] : maap_count_r[15:0])", 1,
+           ("L6",)),
     Defect("a write right behind another access gets no answer", "tree",
            r"\(host_req_i && !reg_rd_w\)", "(host_req_i && !reg_rd_w && !ack_r)", 1, ("L8",)),
     Defect("every answer comes a clock late", "tree", r"  assign host_ack_o = ack_r;",
@@ -241,12 +274,11 @@ DEFECTS = (
            r"if \(rd_q_r\) (rd_group_r <= rd_group_w;)", r"if (rd_q_r && rd_off_w != AW2_C'(32'h00FC)) \1", 1,
            ("L7",)),
     Defect("a read of F_COMMIT commits", "tree",
-           r"if \(wr_w (&& !face_refused_w && face_at_w && face_area_w == 2'd0"
-           r" && face_reg_w == AW2_C'\(MBX_FACE_REG_F_COMMIT_C\))", r"if ((wr_w || rd_w) \1", 1, ("L7",)),
+           WRITE_GATE, also_written("rd_w", "FACE_REG", "F_COMMIT"), 1, ("L7",)),
     Defect("a read of TMR_CMD gives the timer's command", "tree",
-           r"(assign tmr_cmd_p_w = )wr_w", r"\1(wr_w || rd_w)", 1, ("L7",)),
+           WRITE_GATE, also_written("rd_w", "REG", "TMR_CMD"), 1, ("L7",)),
     Defect("a read of a word without a register clears ERR", "tree",
-           r"else if \(wr_w && off_w == (AW2_C'\(MBX_REG_IRQ_STATUS_C\))",
+           r"else if \(wr_hit_r\[\d+\] && mbx_field_f\(wr_data_r, MBX_IRQ_STATUS_ERR",
            r"else if (rd_w && off_w == AW2_C'(32'h7024)) err_r <= 1'b0;\n      \g<0>", 1, ("L7",)),
     Defect("a whole write anywhere reads a receive ring too", "tree",
            r"\.rd_en_i   \(srp_rx_host_w\)", ".rd_en_i   (srp_rx_host_w || wr_w)", 1, ("R",)),
@@ -258,7 +290,7 @@ DEFECTS = (
     Defect("a read of a transmit ring's word writes it", "tree",
            r"(assign srp_tx_host_w = )wr_w", r"\1(wr_w || rd_w)", 1, ("W",)),
     Defect("a read of a transmit ring's word clears FILTER_EN", "tree",
-           r"if \(wr_w && off_w == AW2_C'\(MBX_REG_FILTER_EN_C\)\)",
+           r"if \(wr_hit_r\[\d+\]\) filter_en_r <=",
            r"if (rd_w && off_w == AW2_C'(32'h5028)) filter_en_r <= '0; else \g<0>", 1, ("L7",)),
     Defect("a read of NOW_MS takes the grandmaster's snapshot too", "tree",
            r"if \(rd_q_r && (rd_off_w == AW2_C'\(MBX_IF_BASE_C \+ i \* MBX_IF_STRIDE_C \+ MBX_IF_REG_GM_LO_C\))\)",
@@ -268,18 +300,17 @@ DEFECTS = (
     Defect("GM_HI gives the grandmaster of now", "tree",
            r"32'\(gm_hi_snap_r\[0\]\)", "32'(evt_i[0].gm_id[63:32])", 1, ("G",)),
     Defect("FILTER_EN takes a write with a strobe missing", "tree",
-           r"wr_w && off_w == (AW2_C'\(MBX_REG_FILTER_EN_C\))", r"host_req_i && host_we_i && off_w == \1", 1, ("L7",)),
+           WRITE_GATE, also_written("host_req_i && host_we_i", "REG", "FILTER_EN"), 1, ("L7",)),
     Defect("a commit takes a write with a strobe missing", "tree",
-           r"if \(wr_w (&& !face_refused_w && face_at_w && face_area_w == 2'd0"
-           r" && face_reg_w == AW2_C'\(MBX_FACE_REG_F_COMMIT_C\))", r"if (host_req_i && host_we_i \1", 1, ("L7",)),
+           WRITE_GATE, also_written("host_req_i && host_we_i", "FACE_REG", "F_COMMIT"), 1, ("L7",)),
     Defect("the timer's command takes a write with a strobe missing", "tree",
-           r"(assign tmr_cmd_p_w = )wr_w", r"\1host_req_i && host_we_i", 1, ("L7",)),
+           WRITE_GATE, also_written("host_req_i && host_we_i", "REG", "TMR_CMD"), 1, ("L7",)),
     Defect("a write of IRQ_ENABLE also clears ERR", "tree",
-           r"else if \(wr_w && off_w == (AW2_C'\(MBX_REG_IRQ_STATUS_C\))",
-           r"else if (wr_w && (off_w == \1 || off_w == AW2_C'(MBX_REG_IRQ_ENABLE_C))", 1, ("L5", "L7")),
+           r"(wr_hit_w\[\d+\] = off_w == AW2_C'\(MBX_REG_IRQ_STATUS_C\))",
+           r"\1 || off_w == AW2_C'(MBX_REG_IRQ_ENABLE_C)", 1, ("L5", "L7")),
     Defect("a write of MAAP_COUNT also gives a timer's command", "tree",
-           r"(assign tmr_cmd_p_w = wr_w && \()(off_w == AW2_C'\(MBX_REG_TMR_CMD_C\))",
-           r"\1\2 || off_w == AW2_C'(MBX_REG_MAAP_COUNT_C)", 1, ("L7",)),
+           r"(wr_hit_w\[\d+\] = off_w == AW2_C'\(MBX_REG_TMR_CMD_C\))",
+           r"\1 || off_w == AW2_C'(MBX_REG_MAAP_COUNT_C)", 1, ("L7",)),
     Defect("the bench leaves the window's last word out", "tree",
            r"for \(unsigned word = 0; word < WORDS; \+\+word\)", "for (unsigned word = 0; word + 1 < WORDS; ++word)", 3,
            faults=one_word_missing),
@@ -540,7 +571,7 @@ def cases(contract: Contract, terms: int) -> dict[str, int]:
              "G": 2 * words,                       # a read and a write of every word
              "L1": 2 * stored,                     # two patterns
              "L2": 3 * stored,                     # in a rising run, in a falling one, and twice in a row
-             "L3": 2 * commits + 4,                # taken and refused; ERR and EVT, each set and cleared
+             "L3": 3 * commits + 4,                # taken, refused, behind a refused one; ERR and EVT, set and cleared
              "L4": 5 * (stored + commits + 1),     # five clocks; the one more is a refused write
              "L5": 5,                              # up and down by the cause, up again, down and up by the enable
              "L6": 2 * 13,                         # the range given or taken away, in thirteen clocks

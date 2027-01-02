@@ -443,6 +443,8 @@ ENDS: dict[str, tuple[str, str, str, tuple[tuple[str, str], ...]]] = {
                                (('self-test: PASS', 'self-test: FAIL'),)),
     'fetch_port_selftest': ('', '[PASS] {}: x', 'ctrl_fetch_port self-test: PASS',
                             (('self-test: PASS', 'self-test: FAIL'),)),
+    'zynq_image_rx_selftest': ('', '[PASS] {}: x', 'zynq_image_rx self-test: PASS',
+                               (('self-test: PASS', 'self-test: FAIL'),)),
     'split_boot_1x1': (BOOT, 'GRADER {}: PASS (x)', BOOTED,
                        ((night_sims.SHAPE_1X1, 'endstation_ax7101_8x8'),
                         (BOOTED, 'ctrl_split_boot: FAIL (1 finding(s))'),

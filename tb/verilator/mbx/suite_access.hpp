@@ -9,6 +9,7 @@
 //   Y2  writes in a row, to one register and to many, these in both orders
 //   Y3  the status read right behind a commit, a refusal and a clear
 //   Y4  a write cut by a reset in each of its clocks
+//   Y5  ERR cleared in each clock around the one that sets it
 //
 // access_checks.hpp has the same cases at the mailbox's own port, where
 // requests come closer together than either adapter can send them.
@@ -120,6 +121,48 @@ void Suite<Bench, Check>::check_register_reset() {
     }
     ck_.that("Y4 a write cut by a reset in any of its clocks is gone after it", gone);
     restart();
+}
+
+//! An error that comes in the clock of a clear is not lost (#1424). A frame that no tuple takes sets ERR. irq_o rises
+//! three clocks after the request of a write that sets its cause (L5), so its rise tells the clock of the error: a
+//! clear asked for three clocks before the rise acts in that same clock.
+template <class Bench, class Check>
+void Suite<Bench, Check>::check_error_meets_its_clear() {
+    constexpr std::uint32_t kErr = 1u << MBX_IRQ_STATUS_ERR_LSB;
+    constexpr int kToTheLine = 3;
+    const auto frame = mbx_tb::to(mbx_tb::mrp(mbx_tb::kEtherMsrp, {0x00}), kOwnMac);
+    const auto offer_at = [&] {
+        restart();
+        filter_up();
+        wr(MBX_REG_IRQ_ENABLE, kErr);
+        b_.idle(8);
+        b_.send_frame(frame, 0);
+        return b_.cycles();
+    };
+    std::uint64_t rose = 0;
+    const std::uint64_t alone = offer_at();
+    b_.on_clock = [&] {
+        if (rose == 0u && b_.irq()) rose = b_.cycles();
+    };
+    b_.drain_rx();
+    b_.on_clock = nullptr;
+    const int error = static_cast<int>(rose - alone) - kToTheLine;
+    ck_.that("Y5 without a clear the frame raises the interrupt", rose != 0u);
+
+    std::set<int> seen;
+    bool right = true;
+    for (unsigned wait = 0; wait < 24u; ++wait) {
+        const std::uint64_t start = offer_at();
+        b_.idle(wait);
+        b_.run({{true, MBX_REG_IRQ_STATUS, kErr}});
+        b_.drain_rx();
+        const int late = static_cast<int>(b_.run_requests.at(0) - start) - error;
+        seen.insert(late);
+        right = ((rd(MBX_REG_IRQ_STATUS) & kErr) != 0u) == (late <= 0) && rd(MBX_REG_FILTER_MISMATCH) == 1u && right;
+    }
+    ck_.that("Y5 ERR set in the clock of its clear or later stays, and set before it is cleared", right);
+    ck_.that("Y5 it was cleared in the clock of the error and in the two on each side",
+             seen.count(-2) && seen.count(-1) && seen.count(0) && seen.count(1) && seen.count(2));
 }
 
 }  // namespace mbx_tb

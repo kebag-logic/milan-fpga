@@ -298,7 +298,7 @@ RUN_BY_SUITE = frozenset((
     "milan_dp/split_cdc_check.py", "milan_dp_mclk/mclk_mutants.py", "mmcm_servo_autorepair/division_plants.py",
     "nvm_backend/mutate.py", "nvm_cosim/mutate.py", "nvm_cosim/run_cases.py", "ptp_ts/sva_campaign.py",
     "reboot_ctrl/mutants.py", "render_queue/mutants.py", "rx_filter/binding_mutant.py", "stream_query/mutants.py",
-    "tcam/mutants.py", "tkdiag/mcr_mutants.py", "tsn_fuzz/test_grade_tx.py",
+    "tcam/mutants.py", "tkdiag/mcr_mutants.py", "tsn_fuzz/test_grade_tx.py", "zynq_image_rx/run.py",
 ))
 
 #: scripts this gate does not read themselves, by the reason

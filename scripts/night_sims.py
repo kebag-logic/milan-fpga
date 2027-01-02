@@ -57,6 +57,8 @@ SIMS = (
     Sim('fetch_port_selftest', bench('ctrl_fetch_port'), ('--build-dir', '{out}', '--self-test'),
         'ctrl_fetch_port self-test: PASS', 2,
         named=r'^\[PASS\] (planted: \S+(?=: )|short records(?=: )|the generator .+?(?=: |$))'),
+    Sim('zynq_image_rx_selftest', bench('zynq_image_rx'), ('--build-dir', '{out}', '--self-test'),
+        'zynq_image_rx self-test: PASS', 2, named=r'^\[PASS\] ([FT]\d|planted: .+?)(?=: |$)'),
     Sim('split_boot_1x1', bench('ctrl_split_boot'), ('--build-dir', '{out}'),
         rf'COMMAND .*/{SHAPE_1X1}\.yaml .*\n[\s\S]*\nctrl_split_boot: PASS \(0 finding\(s\)\)', 23,
         named=r'^GRADER (\S+): '),
@@ -83,7 +85,7 @@ def result_error(sim: Sim, log: str, names: list[str]) -> str:
     """Check every result, including failures which the passing-name pattern cannot match."""
     prefixes = {
         'chi_window_selftest': r'SELF-TEST ', 'region_decode_selftest': r'SELF-TEST ',
-        'fetch_port_selftest': r'\[(?:PASS|FAIL)\] ',
+        'fetch_port_selftest': r'\[(?:PASS|FAIL)\] ', 'zynq_image_rx_selftest': r'\[(?:PASS|FAIL)\] ',
         'split_boot_1x1': r'GRADER ', 'split_boot_selftest': r'(?:NATIVE-CONTROL|PLACEMENT|PLANT) ',
         'reboot_selftest': r'(?:PLANT|CONTROL) ', 'nvm_target_1x1': r'(?:CASE|CONTROL) ',
     }
